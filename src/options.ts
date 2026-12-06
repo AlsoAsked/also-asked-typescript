@@ -1,0 +1,80 @@
+import type { Environment } from './enums.ts';
+import type { Language, Region } from './locales.ts';
+import type { Coordinates } from './models.ts';
+
+/**
+ * Options for `new AlsoAskedClient()` and `AlsoAskedClient.fromEnv()`. Leaving an option out, or passing
+ * `undefined`, uses its default.
+ *
+ * @public
+ */
+export interface ClientOptions {
+  /**
+   * `live` or `sandbox`, checked against the key's prefix; a mismatch is a `ConfigurationError`. Inferred from
+   * the key when unset.
+   */
+  environment?: Environment | undefined;
+  /**
+   * The API's base URL, origin plus version path (for example `https://alsoaskedapi.com/v1.1`). Setting it turns
+   * off the inference from the key. Plain `http` is allowed only to a loopback host.
+   */
+  baseUrl?: string | undefined;
+  /**
+   * The limit for each attempt, in milliseconds, measured to the response headers. Default 130,000 ms for a
+   * synchronous `performSearch` and 30,000 ms for everything else. On Node a value above 300,000 ms needs an
+   * injected `fetch` with a custom undici Agent.
+   */
+  requestTimeout?: number | undefined;
+  /** Retries after no response, a 5xx or a 429; `0` turns retries off. Default 2. */
+  maxRetries?: number | undefined;
+  /**
+   * The longest 429 `Retry-After`, in milliseconds, the SDK sleeps for before a retry; `0` is valid. Default
+   * 60,000 ms.
+   */
+  maxRetryWait?: number | undefined;
+  /**
+   * A `fetch` to send requests with. It supplies only the transport: the SDK sets the URL, headers,
+   * `redirect: 'manual'` and its own `AbortSignal` on every request.
+   */
+  httpClient?: typeof fetch | undefined;
+  /** Text appended to the `User-Agent` after a space. */
+  userAgentSuffix?: string | undefined;
+}
+
+/**
+ * The search inputs of `performSearch` and `startSearch`. Leaving an input out, or passing `undefined`,
+ * leaves it to the server's default.
+ *
+ * @public
+ */
+export interface SearchOptions {
+  /**
+   * The language code, one of {@link (Language:variable)}'s values or a raw code. Codes are case-sensitive
+   * (`zh-CN`, and `iw` for Hebrew). The server's default is `en`.
+   */
+  language?: Language | undefined;
+  /**
+   * The region code, one of {@link (Region:variable)}'s values or a raw code. Codes are case-sensitive (`gb`,
+   * not `GB`). The server's default is `us`.
+   */
+  region?: Region | undefined;
+  /**
+   * How many levels of questions to fetch. Each unique term without stored results costs one credit at depth 1
+   * or 2 and four at depth 3. The server's default is 2.
+   */
+  depth?: number | undefined;
+  /**
+   * Whether to ignore stored results; `true` charges every term. The server's default is `false`.
+   */
+  fresh?: boolean | undefined;
+  /** Whether to send webhook events for the search. The server's default is `true`. */
+  notifyWebhooks?: boolean | undefined;
+  /** A point to localise the search; both numbers must be finite. */
+  coordinates?: Coordinates | undefined;
+  /**
+   * The idempotency key. Pass a stored key for your own retries, a queue redelivery or a cron re-run, with the
+   * same terms in the same order; a key reused for a different search gets `IdempotencyKeyMismatchError`.
+   * Generated when unset.
+   */
+  idempotencyKey?: string | undefined;
+}

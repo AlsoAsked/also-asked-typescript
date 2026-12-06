@@ -1,0 +1,79 @@
+{
+  "name": "alsoasked",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Package `alsoasked`, import `alsoasked`. The TypeScript and JavaScript client for the AlsoAsked API (pre-release; names may change before 1.0.0).",
+  "keywords": ["alsoasked", "people also ask", "api", "sdk"],
+  "homepage": "https://github.com/AlsoAsked/also-asked-typescript#readme",
+  "bugs": "https://github.com/AlsoAsked/also-asked-typescript/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AlsoAsked/also-asked-typescript.git"
+  },
+  "license": "MIT",
+  "author": "Arasaka Corporation Limited",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.cts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./testing": {
+      "import": {
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.js"
+      },
+      "require": {
+        "types": "./dist/testing.d.cts",
+        "default": "./dist/testing.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "testing/package.json"],
+  "packageManager": "yarn@4.19.0",
+  "scripts": {
+    "build": "tsdown",
+    "api": "api-extractor run && api-extractor run --config api-extractor.testing.json",
+    "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.testing.json",
+    "lint": "biome ci --error-on-warnings . && oxlint --type-aware --deny-warnings --report-unused-disable-directives && tsc --noEmit --project tsconfig.json && tsc --noEmit --project scripts && knip",
+    "format": "biome check --write .",
+    "locales": "node scripts/generate-locales.ts",
+    "locales:check": "node scripts/generate-locales.ts --check",
+    "pack:tarball": "node scripts/pack.ts",
+    "package": "node scripts/pack.ts && publint --strict && attw --pack .",
+    "names": "node scripts/surface.ts --output .cache/surface.json && python3 conformance/tools/surface.py check --language typescript --actual .cache/surface.json",
+    "examples": "node scripts/subproject.ts examples typecheck",
+    "consumer": "node scripts/subproject.ts tests/consumer && node scripts/consumer.ts",
+    "test:package": "node scripts/subproject.ts tests/package && node tests/package/brand.mjs && node tests/package/brand.cjs",
+    "check": "yarn locales:check && yarn lint && yarn build && yarn api && yarn package && yarn size && yarn examples",
+    "size": "size-limit"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
+    "@biomejs/biome": "2.6.9",
+    "@microsoft/api-extractor": "7.60.2",
+    "@size-limit/preset-small-lib": "14.3.0",
+    "@types/node": "24.19.4",
+    "knip": "6.49.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "publint": "0.3.25",
+    "size-limit": "14.3.0",
+    "tsdown": "0.23.7",
+    "typescript": "7.0.2",
+    "typescript6": "npm:typescript@6.0.3"
+  }
+}

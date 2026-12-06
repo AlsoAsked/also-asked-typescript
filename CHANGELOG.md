@@ -10,3 +10,10 @@ All notable changes to this project are documented in this file. The format is b
 
 - The conformance repo as a submodule at `conformance/`, with the shared `mise.toml` tools, `.editorconfig` and
   `.gitattributes` blocks, and the shared typos, rumdl and Vale checks in `mise run lint`.
+- A signature-only stub of the v1 public surface: `AlsoAskedClient`, the models, the enum constants, the
+  generated `Language` and `Region` constants, `verifyWebhook` with its web-request form, and
+  `alsoasked/testing`. Every call throws; the error classes are complete, each with its own brand so
+  `instanceof` works across the ESM and CommonJS copies.
+- A dual ESM and CommonJS build with tsdown, the API reports in `etc/`, the package checks (publint, attw,
+  size-limit), the names check against the conformance contract, the brand check of the packed tarball,
+  consumer type-checks on TypeScript 5.0 to 7.0, and the README examples.

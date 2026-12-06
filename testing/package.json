@@ -1,0 +1,4 @@
+{
+  "main": "../dist/testing.cjs",
+  "types": "../dist/testing.d.cts"
+}

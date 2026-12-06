@@ -1,0 +1,2 @@
+# API Extractor writes these reports; their format is its own.
+etc/*.api.md
