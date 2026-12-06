@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.cache/
+**/.cache/
+.yarn/*
+!.yarn/releases/
+**/.yarn/install-state.gz
+# `vale sync` fills .vale/styles from the conformance submodule; only this repo's vocabulary is committed.
+.vale/styles/*
+!.vale/styles/config/
+.vale/styles/config/*
+!.vale/styles/config/vocabularies/
