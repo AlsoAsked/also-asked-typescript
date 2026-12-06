@@ -1,20 +1,33 @@
 [settings]
 minimum_release_age = "7d"
-
 # BEGIN shared
 [tools]
 actionlint = "1.7.12"
+gh = "2.106.0"
+rumdl = "0.3.9"
 shellcheck = "0.11.0"
+typos = "1.52.2"
+vale = "3.28.1"
 zizmor = "1.33.1"
 # END shared
 
 [tasks.lint]
-description = "Lint the workflows"
+description = "The checks shared with the other SDK repos"
 run = [
-  'actionlint -shellcheck="$(mise which shellcheck)"',
-  "zizmor --offline .",
+  'actionlint -config-file conformance/shared/actionlint.yaml -shellcheck="$(mise which shellcheck)"',
+  # An empty GH_TOKEN makes zizmor try (and fail) to authenticate even offline.
+  '[ -n "${GH_TOKEN:-}" ] || unset GH_TOKEN; [ -n "${GITHUB_TOKEN:-}" ] || unset GITHUB_TOKEN; zizmor --offline --config conformance/shared/zizmor.yml .',
+  "typos --config conformance/shared/_typos.toml",
+  "rumdl check --config conformance/shared/.rumdl.toml .",
+  "vale sync",
+  "vale README.md CHANGELOG.md",
+  "python3 conformance/tools/sync_shared.py --check .",
 ]
 
 [tasks.check]
 description = "Run every check CI runs on a push"
 depends = ["lint"]
+
+[tasks.sync-shared]
+description = "Copy the shared blocks of mise.toml, .editorconfig and .gitattributes into this repo"
+run = "python3 conformance/tools/sync_shared.py --write ."

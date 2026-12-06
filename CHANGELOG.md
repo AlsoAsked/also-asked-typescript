@@ -5,3 +5,8 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Added
+
+- The conformance repo as a submodule at `conformance/`, with the shared `mise.toml` tools, `.editorconfig` and
+  `.gitattributes` blocks, and the shared typos, rumdl and Vale checks in `mise run lint`.
