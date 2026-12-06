@@ -1,0 +1,6 @@
+{
+  "name": "alsoasked-package-test",
+  "private": true,
+  "description": "Loads the packed tarball's ESM and CommonJS copies in one process (plan section 3).",
+  "type": "module"
+}

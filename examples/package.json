@@ -1,0 +1,17 @@
+{
+  "name": "alsoasked-examples",
+  "private": true,
+  "description": "The SDK's examples (plan section 2.17), a separate project that installs the packed SDK tarball.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --project ."
+  },
+  "dependencies": {
+    "express": "5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

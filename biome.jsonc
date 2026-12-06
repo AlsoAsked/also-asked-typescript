@@ -1,0 +1,162 @@
+{
+  // Biome owns formatting and syntactic lint (plan section 3); oxlint adds the type-aware layer.
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    // Code and JSON only: rumdl checks Markdown, actionlint and zizmor the workflows.
+    "includes": [
+      "**/*.{ts,mts,cts,js,mjs,cjs,json,jsonc}",
+      "!**/dist",
+      "!**/node_modules",
+      "!**/.yarn",
+      "!**/.cache",
+      "!**/.vale",
+      "!conformance",
+      "!etc/*.api.md"
+    ]
+  },
+  // The formatter, javascript.formatter and assist blocks are copied from also-asked-frontend's biome.json.
+  "formatter": {
+    "enabled": true,
+    "formatWithErrors": false,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineEnding": "lf",
+    "lineWidth": 100,
+    "attributePosition": "auto",
+    "bracketSameLine": false,
+    "bracketSpacing": true,
+    "expand": "auto",
+    "useEditorconfig": true
+  },
+  "javascript": {
+    "globals": [],
+    "formatter": {
+      "jsxQuoteStyle": "double",
+      "quoteProperties": "asNeeded",
+      "trailingCommas": "all",
+      "semicolons": "always",
+      "arrowParentheses": "always",
+      "bracketSameLine": false,
+      "quoteStyle": "single",
+      "attributePosition": "auto",
+      "bracketSpacing": true
+    }
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "domains": {
+      // Framework rules (React, JSX, Next.js, Solid, Qwik, Vue) don't apply to an SDK with no UI.
+      "react": "none",
+      "next": "none",
+      "solid": "none",
+      "qwik": "none",
+      "vue": "none",
+      // No `domains.types` (plan section 3): oxlint with tsgolint is the one type-aware layer.
+      "types": "none"
+    },
+    "rules": {
+      // Every non-nursery rule, each group at error.
+      "preset": "all",
+      // The a11y group is accessibility rules for JSX and HTML; the SDK has neither.
+      "a11y": "off",
+      "complexity": "error",
+      "correctness": "error",
+      "performance": "error",
+      "security": "error",
+      "style": "error",
+      "suspicious": "error"
+    }
+  },
+  "overrides": [
+    {
+      // Exclusions and rule options that apply everywhere, each with its reason.
+      "includes": ["**"],
+      "linter": {
+        "rules": {
+          "style": {
+            // The enum-like constant objects use the names table's UPPER_SNAKE case (Language.ZH_CN).
+            "useNamingConvention": {
+              "level": "error",
+              "options": {
+                "strictCase": false,
+                "conventions": [
+                  {
+                    "selector": { "kind": "objectLiteralProperty" },
+                    "formats": ["camelCase", "CONSTANT_CASE"]
+                  }
+                ]
+              }
+            },
+            // Model helpers are methods in the names table (resultsDepthFirst), so interfaces use method style.
+            "useConsistentMethodSignatures": {
+              "level": "error",
+              "options": { "style": "method" }
+            },
+            // One class per file would split the error hierarchy (plan section 2.5) over 24 files.
+            "noExcessiveClassesPerFile": "off"
+          },
+          "complexity": {
+            // Conflicts with tsc's noPropertyAccessFromIndexSignature, which requires obj['key'] there.
+            "useLiteralKeys": "off"
+          }
+        }
+      }
+    },
+    {
+      // The barrel file is allowed only in the root entry point (plan section 3).
+      "includes": ["src/index.ts"],
+      "linter": { "rules": { "performance": { "noBarrelFile": "off" } } }
+    },
+    {
+      // Generated from locales.json: one constant per language and region code.
+      "includes": ["src/locales.ts"],
+      "linter": { "rules": { "style": { "noExcessiveLinesPerFile": "off" } } }
+    },
+    {
+      // Build tooling, scripts and tests run on Node and may import node: modules; tool configs export a
+      // default, which the tools require.
+      "includes": ["scripts/**", "tests/**", "examples/**", "*.config.ts"],
+      "linter": {
+        "rules": {
+          "correctness": { "noNodejsModules": "off" },
+          "style": { "noDefaultExport": "off" }
+        }
+      }
+    },
+    {
+      // Examples and package tests install the SDK by unpacking its tarball (scripts/subproject.ts), so it isn't
+      // in their manifests; they print their results and read their configuration from the environment.
+      "includes": ["tests/**", "examples/**"],
+      "linter": {
+        "rules": {
+          "correctness": { "noUndeclaredDependencies": "off", "noProcessGlobal": "off" },
+          "suspicious": { "noConsole": "off" },
+          "style": { "noProcessEnv": "off" }
+        }
+      }
+    },
+    {
+      // Examples answer with literal HTTP status codes and ports, which read better than named constants.
+      "includes": ["examples/**"],
+      "linter": { "rules": { "style": { "noMagicNumbers": "off" } } }
+    },
+    {
+      // handle_errors shows one branch per error class (plan section 2.17), which is the point of the example.
+      "includes": ["examples/core/handle-errors.ts"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": "off" } } }
+    }
+  ]
+}

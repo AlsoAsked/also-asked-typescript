@@ -1,0 +1,16 @@
+{
+  "name": "alsoasked-consumer-fixtures",
+  "private": true,
+  "description": "Type-checks the packed tarball as consumers see it (plan section 3).",
+  "type": "module",
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261128.1",
+    "@types/node": "26.6.11",
+    "bun-types": "1.4.5",
+    "typescript-5.0": "npm:typescript@5.0.4",
+    "typescript-5.4": "npm:typescript@5.4.5",
+    "typescript-5.9": "npm:typescript@5.9.3",
+    "typescript-6.0": "npm:typescript@6.0.3",
+    "typescript-7.0": "npm:typescript@7.0.2"
+  }
+}

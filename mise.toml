@@ -10,9 +10,25 @@ typos = "1.52.2"
 vale = "3.28.1"
 zizmor = "1.33.1"
 # END shared
+# Node.js comes from .nvmrc (actions/setup-node in CI) and every JavaScript tool from yarn.lock (plan section 3).
 
-[tasks.lint]
-description = "The checks shared with the other SDK repos"
+[env]
+YARN = "node .yarn/releases/yarn-4.19.0.cjs"
+
+[tasks.install]
+description = "Install the JavaScript tools from yarn.lock"
+run = "$YARN install --immutable"
+
+[tasks.fmt]
+description = "Format the code and JSON, and regenerate the locale constants and README snippets"
+run = [
+  "$YARN locales",
+  "$YARN format",
+  "python3 conformance/tools/snippets.py write --language typescript --target README.md --no-coverage",
+]
+
+[tasks.lint-shared]
+description = "The checks shared with the other SDK repos, and the README checks"
 run = [
   'actionlint -config-file conformance/shared/actionlint.yaml -shellcheck="$(mise which shellcheck)"',
   # An empty GH_TOKEN makes zizmor try (and fail) to authenticate even offline.
@@ -22,11 +38,42 @@ run = [
   "vale sync",
   "vale README.md CHANGELOG.md",
   "python3 conformance/tools/sync_shared.py --check .",
+  "python3 conformance/ci/release/check_template.py .",
+  "python3 conformance/tools/readme_check.py README.md --language typescript --pre-release",
+  "python3 conformance/tools/snippets.py check --language typescript --target README.md --no-coverage",
 ]
 
+[tasks.lint]
+description = "The shared checks, then the Yarn lint set: formatters in check mode, linters and type checks"
+depends = ["lint-shared"]
+run = ["$YARN locales:check", "$YARN lint"]
+
+[tasks.names]
+description = "Build, list the exported names and compare them with the contract's names table"
+run = ["$YARN build", "$YARN names"]
+
+[tasks.pack]
+description = "Build, pack the tarball into .cache/package and install it into tests/package (no publish)"
+run = ["$YARN build", "$YARN pack:tarball", "node scripts/subproject.ts tests/package"]
+
+[tasks.test-tarball]
+description = "Load the packed tarball's ESM and CommonJS copies in one process on the current Node (the brand check)"
+run = ["node tests/package/brand.mjs", "node tests/package/brand.cjs"]
+
+[tasks.test]
+description = "The brand check of a fresh build"
+depends = ["pack"]
+run = "mise run test-tarball"
+
+[tasks.consumer]
+description = "Type-check the packed tarball on TypeScript 5.0 to 7.0 under nodenext, bundler and each runtime's types"
+run = ["$YARN build", "$YARN pack:tarball", "$YARN consumer"]
+
 [tasks.check]
-description = "Run every check CI runs on a push"
-depends = ["lint"]
+description = "Run every check CI runs on a push: yarn check, the brand check, the consumer type-checks, the names check"
+depends = ["lint-shared"]
+# The names check runs last: until the contract adds this stub's proposed names, it fails on those alone.
+run = ["$YARN check", "$YARN test:package", "$YARN consumer", "$YARN names"]
 
 [tasks.sync-shared]
 description = "Copy the shared blocks of mise.toml, .editorconfig and .gitattributes into this repo"
