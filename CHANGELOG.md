@@ -30,3 +30,8 @@ All notable changes to this project are documented in this file. The format is b
   check passes.
 - The README no longer says the API refuses cross-origin browser requests (both API hosts allow them). It says
   the SDK is for server-side use and an API key must never reach a browser.
+
+### Changed
+
+- The conformance submodule moves to 234d219, the commit the contract-v1.0.0 tag will name.
+
