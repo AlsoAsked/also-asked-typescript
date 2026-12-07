@@ -28,3 +28,5 @@ All notable changes to this project are documented in this file. The format is b
   formatting difference.
 - The conformance submodule is at `b29858b`, whose names table lists this stub's proposed names, so the names
   check passes.
+- The README no longer says the API refuses cross-origin browser requests (both API hosts allow them). It says
+  the SDK is for server-side use and an API key must never reach a browser.

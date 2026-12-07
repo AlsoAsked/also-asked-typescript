@@ -297,8 +297,8 @@ neither stops nor refunds a search.
 
 The SDK uses the runtime's `fetch`, never follows redirects and never sets `Accept-Encoding`. Proxies and CA
 certificates come from the runtime; to change them, pass your own `fetch` as `httpClient`. On Node.js, a
-`requestTimeout` above 300,000 ms needs an injected `fetch` with a custom undici `Agent`. The SDK is for servers
-only: the API refuses cross-origin browser requests, and an API key must never reach a browser.
+`requestTimeout` above 300,000 ms needs an injected `fetch` with a custom undici `Agent`. The SDK is for
+server-side use (Node.js, Bun, Deno and Cloudflare Workers). An API key must never reach a browser.
 
 ## Verifying a release
 
