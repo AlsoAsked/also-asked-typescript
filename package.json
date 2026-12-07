@@ -3,7 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "description": "Package `alsoasked`, import `alsoasked`. The TypeScript and JavaScript client for the AlsoAsked API (pre-release; names may change before 1.0.0).",
-  "keywords": ["alsoasked", "people also ask", "api", "sdk"],
+  "keywords": [
+    "alsoasked",
+    "people also ask",
+    "api",
+    "sdk"
+  ],
   "homepage": "https://github.com/AlsoAsked/also-asked-typescript#readme",
   "bugs": "https://github.com/AlsoAsked/also-asked-typescript/issues",
   "repository": {
@@ -42,7 +47,10 @@
     },
     "./package.json": "./package.json"
   },
-  "files": ["dist", "testing/package.json"],
+  "files": [
+    "dist",
+    "testing/package.json"
+  ],
   "packageManager": "yarn@4.19.0",
   "scripts": {
     "build": "tsdown",
