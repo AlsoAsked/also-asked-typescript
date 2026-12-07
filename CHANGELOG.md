@@ -34,4 +34,3 @@ All notable changes to this project are documented in this file. The format is b
 ### Changed
 
 - The conformance submodule moves to 234d219, the commit the contract-v1.0.0 tag will name.
-
