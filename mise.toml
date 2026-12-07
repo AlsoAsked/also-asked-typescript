@@ -72,7 +72,7 @@ run = ["$YARN build", "$YARN pack:tarball", "$YARN consumer"]
 [tasks.check]
 description = "Run every check CI runs on a push: yarn check, the brand check, the consumer type-checks, the names check"
 depends = ["lint-shared"]
-# The names check runs last: until the contract adds this stub's proposed names, it fails on those alone.
+# The names check runs last because it reads the build that `yarn check` makes.
 run = ["$YARN check", "$YARN test:package", "$YARN consumer", "$YARN names"]
 
 [tasks.sync-shared]

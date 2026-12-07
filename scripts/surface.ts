@@ -135,8 +135,8 @@ function addInterface(
   owner: readonly string[],
   declaration: ts.InterfaceDeclaration,
 ): void {
-  // Option and request types are `type` rows in names.json; the other interfaces are models.
-  if (name.endsWith('Options') || name.endsWith('Request')) {
+  // Option, input and request types are `type` rows in names.json; the other interfaces are models.
+  if (name.endsWith('Options') || name.endsWith('Inputs') || name.endsWith('Request')) {
     entries.push({ owner, symbol: name, kind: 'type' });
   } else {
     entries.push({ owner, symbol: name, kind: 'model' });

@@ -62,5 +62,5 @@ export type {
   SearchSummary,
   WebhookEvent,
 } from './models.ts';
-export type { ClientOptions, SearchOptions } from './options.ts';
+export type { ClientOptions, SearchInputs, SearchOptions } from './options.ts';
 export { verifyWebhook, type WebhookRequest } from './webhooks.ts';

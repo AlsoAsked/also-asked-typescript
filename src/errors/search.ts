@@ -1,5 +1,5 @@
 import type { Search } from '../models.ts';
-import type { SearchOptions } from '../options.ts';
+import type { SearchInputs } from '../options.ts';
 import { AlsoAskedError } from './base.ts';
 import { brand } from './brand.ts';
 
@@ -17,12 +17,7 @@ export class SearchOutcomeUnknownError extends AlsoAskedError {
   /** The idempotency key the call sent; pass it again to get the search without paying twice. */
   declare readonly idempotencyKey: string;
   /** The terms and options as sent, never headers. */
-  declare readonly searchInputs: {
-    /** The terms as sent. */
-    readonly terms: readonly string[];
-    /** The search inputs as sent. */
-    readonly options: SearchOptions;
-  };
+  declare readonly searchInputs: SearchInputs;
   /** When the first attempt was sent. */
   declare readonly firstSentAt: Date;
   /** `firstSentAt` plus 24 hours; resend with the key before then. */

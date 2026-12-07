@@ -19,6 +19,8 @@ All notable changes to this project are documented in this file. The format is b
   consumer type-checks on TypeScript 5.0 to 7.0, and the README examples.
 - CI jobs for the stub: `lint`, `check` (`mise run check`) and `package`, which loads the packed tarball from ESM
   and CommonJS on Node.js 22.12.0, 24 and 26, all gathered by `ci-passed`.
+- A named `SearchInputs` type, with `terms` and `options`, for `SearchOutcomeUnknownError.searchInputs`. The
+  conformance submodule is at `fc35551`, whose names table accepts this stub's names and lists `SearchInputs`.
 
 ### Fixed
 
