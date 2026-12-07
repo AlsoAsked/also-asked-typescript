@@ -3,6 +3,7 @@
   "projectFolder": ".",
   "mainEntryPointFilePath": "<projectFolder>/dist/index.d.ts",
   "bundledPackages": [],
+  "newlineKind": "lf",
   "compiler": {
     "overrideTsconfig": {
       "compilerOptions": {

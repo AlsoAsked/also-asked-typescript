@@ -17,3 +17,5 @@ All notable changes to this project are documented in this file. The format is b
 - A dual ESM and CommonJS build with tsdown, the API reports in `etc/`, the package checks (publint, attw,
   size-limit), the names check against the conformance contract, the brand check of the packed tarball,
   consumer type-checks on TypeScript 5.0 to 7.0, and the README examples.
+- CI jobs for the stub: `lint`, `check` (`mise run check`) and `package`, which loads the packed tarball from ESM
+  and CommonJS on Node.js 22.12.0, 24 and 26, all gathered by `ci-passed`.
