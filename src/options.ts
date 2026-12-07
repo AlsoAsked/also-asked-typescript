@@ -78,3 +78,20 @@ export interface SearchOptions {
    */
   idempotencyKey?: string | undefined;
 }
+
+/**
+ * The terms and options a `performSearch` or `startSearch` call sent, never headers: the type of
+ * `SearchOutcomeUnknownError.searchInputs`.
+ *
+ * @remarks
+ * To get the search without paying twice, call `performSearch` again with these terms in this order, these
+ * options and `idempotencyKey: error.idempotencyKey` before `error.retryBefore`.
+ *
+ * @public
+ */
+export interface SearchInputs {
+  /** The terms as sent, in order. */
+  readonly terms: readonly string[];
+  /** The search options as sent. */
+  readonly options: SearchOptions;
+}

@@ -547,6 +547,12 @@ export class SearchDeletedError extends AlsoAskedError {
 }
 
 // @public
+export interface SearchInputs {
+    readonly options: SearchOptions;
+    readonly terms: readonly string[];
+}
+
+// @public
 export interface SearchOptions {
     coordinates?: Coordinates | undefined;
     depth?: number | undefined;
@@ -565,10 +571,7 @@ export class SearchOutcomeUnknownError extends AlsoAskedError {
     readonly rayIds: readonly string[];
     readonly requestIds: readonly string[];
     readonly retryBefore: Date;
-    readonly searchInputs: {
-        readonly terms: readonly string[];
-        readonly options: SearchOptions;
-    };
+    readonly searchInputs: SearchInputs;
 }
 
 // @public
