@@ -82,6 +82,12 @@
   },
   "overrides": [
     {
+      // Yarn rewrites package.json with every array and object expanded; match it so an install never
+      // leaves a formatting diff.
+      "includes": ["**/package.json"],
+      "json": { "formatter": { "expand": "always" } }
+    },
+    {
       // Exclusions and rule options that apply everywhere, each with its reason.
       "includes": ["**"],
       "linter": {
