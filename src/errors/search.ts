@@ -35,10 +35,12 @@ export class SearchOutcomeUnknownError extends AlsoAskedError {
 }
 
 /**
- * `waitTimeout` or the `signal` ended the wait while the search was still running.
+ * `waitTimeout` ended the wait while the search was still running.
  *
  * @remarks
- * The search is still running: call `waitForSearch(error.searchId)` and don't perform it again.
+ * The search is still running: call `waitForSearch(error.searchId)` and don't perform it again. When your own
+ * `signal` aborts the wait, the call rejects with the signal's reason instead, and `waitForSearch(searchId)`
+ * resumes in the same way.
  *
  * @public
  */

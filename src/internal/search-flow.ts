@@ -1,7 +1,7 @@
 import type { ResponseMeta, Search } from '../models.ts';
 import type { SearchInputs, SearchOptions } from '../options.ts';
 import type { Call, SearchState } from './call.ts';
-import { DecodeError, decodeAccount, decodePage, decodeSearch, parseJson } from './decode.ts';
+import { decodeAccount, decodePage, decodeSearch, parseJson } from './decode.ts';
 import { ASYNC_FIRST_MARGIN, SERVER_SYNCHRONOUS_WAIT } from './defaults.ts';
 import { deletedError, waitTimeoutError } from './failures.ts';
 import type { SearchModel } from './model-classes.ts';
@@ -56,10 +56,7 @@ function decodeOrUnexpected<T>(
   try {
     return decode(parseJson(reply.body));
   } catch (error) {
-    if (error instanceof DecodeError) {
-      throw errors.unexpected(reply, call, error);
-    }
-    throw error;
+    throw errors.unexpected(reply, call, error);
   }
 }
 
@@ -134,10 +131,7 @@ export function startedSearch(
   try {
     search = decodeSearch(parseJson(reply.body), meta);
   } catch (error) {
-    if (error instanceof DecodeError) {
-      throw errors.unexpected(reply, call, error, state.ambiguous ? state.idempotencyKey : null);
-    }
-    throw error;
+    throw errors.unexpected(reply, call, error, state.ambiguous ? state.idempotencyKey : null);
   }
   if (search.isDeleted) {
     if (!wait) {

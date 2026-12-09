@@ -8,6 +8,18 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- The full CI of plan section 4.1: `lint`, `check`, `conformance and coverage` (every scenario in process and
+  through the mock server, the results check, the examples and the coverage floors of 90 % overall and 100 % for
+  the webhook, retry and error files), `package` on Node.js 22.12.0, 24 and 26 (unit tests, in-process scenarios,
+  the brand and CommonJS checks, the Jest 30 project and the quick start), `runtimes` (Node.js, Bun, Deno and
+  Cloudflare Workers through Miniflare), and the sandbox smoke suite.
+- `release.yml`: build, verify, attest, a hosted publish job that only stages the tarball on npm, `finish-npm`
+  behind the `npm-finish` environment, and a post-publish check. No job can publish directly.
+- `scripts/check-package.ts`, the allow-list and version check of the packed tarball.
+- Twenty-one runnable examples with their expected output, the webhook handlers for Express, Fastify, Hono,
+  Next.js and Workers, a BullMQ job and the serverless examples, in `examples/` as a separate project.
+- The README, `llms.txt`, the Jest 30 CommonJS project, the plain-JavaScript quick start of the packaging test,
+  and the memory budget script.
 - The conformance runner: every scenario of the manifest runs in process on a virtual clock and, on one Node.js
   leg, through the mock server, with the webhook vectors in the raw and request forms. It writes the results
   file that `conformance/tools/check_results.py` compares with the manifest.
@@ -55,7 +67,4 @@ All notable changes to this project are documented in this file. The format is b
   check passes.
 - The README no longer says the API refuses cross-origin browser requests (both API hosts allow them). It says
   the SDK is for server-side use and an API key must never reach a browser.
-
-### Changed
-
-- The conformance submodule moves to 234d219, the commit the contract-v1.0.0 tag will name.
+- The conformance submodule moved to 234d219, the commit the contract-v1.0.0 tag names.

@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { version as nodeVersion, release } from 'node:process';
 import * as zlib from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { VERSION } from '../../src/internal/version.ts';
+import { VERSION } from '../../src/version.ts';
 import {
   CONFORMANCE,
   type Json,
@@ -38,8 +38,25 @@ function git(...args: string[]): string {
   return execFileSync('git', ['-C', `${ROOT}conformance`, ...args], { encoding: 'utf8' }).trim();
 }
 
+/** The tag at the submodule's commit; a shallow CI checkout may not have it, so the remote is asked. */
+function contractTag(): string {
+  try {
+    return git('describe', '--tags', '--exact-match');
+  } catch (describeError) {
+    const head = git('rev-parse', 'HEAD');
+    const tags = git('ls-remote', '--tags', 'origin').split('\n');
+    const peeled = tags.find((line) => line.startsWith(head) && line.endsWith('^{}'));
+    const plain = tags.find((line) => line.startsWith(head));
+    const line = peeled ?? plain;
+    if (line === undefined) {
+      throw new Error(`no contract tag points at ${head}`, { cause: describeError });
+    }
+    return (line.split('\t')[1] ?? '').replace('refs/tags/', '').replace('^{}', '');
+  }
+}
+
 beforeAll(async () => {
-  if (passes.includes('socket')) {
+  if (passes.includes('socket') || passes.includes('wire')) {
     await server.start();
   }
 });
@@ -48,12 +65,7 @@ afterAll(() => {
   server.stop();
   const output = process.env['ALSOASKED_RESULTS'] ?? `${ROOT}.cache/results.json`;
   mkdirSync(`${ROOT}.cache`, { recursive: true });
-  let contract = 'unknown';
-  try {
-    contract = git('describe', '--tags', '--exact-match');
-  } catch {
-    contract = git('describe', '--tags');
-  }
+  const contract = contractTag();
   writeFileSync(
     output,
     `${JSON.stringify(
@@ -116,10 +128,14 @@ describe('scenarios', () => {
       const key = caseEntry === undefined ? entry.id : `${entry.id}#${caseEntry.name}`;
       const tags = entry.tags;
       for (const pass of ['in-process', 'socket'] as const) {
-        if (!passes.includes(pass)) {
+        const wanted = passes.includes(pass) || (pass === 'socket' && passes.includes('wire'));
+        if (!wanted) {
           continue;
         }
         if (pass === 'socket' && (tags.includes('in-process') || tags.includes('local'))) {
+          continue;
+        }
+        if (pass === 'socket' && !passes.includes('socket') && !tags.includes('wire-only')) {
           continue;
         }
         if (pass === 'in-process' && tags.includes('wire-only')) {

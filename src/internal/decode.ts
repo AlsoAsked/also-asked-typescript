@@ -22,7 +22,7 @@ import {
 type JsonObject = Readonly<Record<string, unknown>>;
 
 /** A complete body that doesn't decode to the model the call needs. */
-export class DecodeError extends Error {
+class DecodeError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'DecodeError';

@@ -19,7 +19,17 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "skipLibCheck": false,
+    "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["core", "webhooks"]
+  "include": [
+    "core",
+    "jobs",
+    "serverless/run.ts",
+    "serverless/nextjs",
+    "webhooks/express",
+    "webhooks/fastify",
+    "webhooks/hono",
+    "webhooks/nextjs"
+  ]
 }

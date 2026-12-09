@@ -2,9 +2,9 @@ import { Environment } from '../enums.ts';
 import { ConfigurationError, InvalidArgumentError } from '../errors/base.ts';
 import type { Coordinates } from '../models.ts';
 import type { ClientOptions } from '../options.ts';
+import { VERSION } from '../version.ts';
 import { isRecord } from './guards.ts';
 import { makeError } from './make-error.ts';
-import { VERSION } from './version.ts';
 
 const LIVE_BASE_URL = 'https://alsoaskedapi.com/v1.1';
 const SANDBOX_BASE_URL = 'https://sandbox.alsoaskedapi.com/v1.1';

@@ -1,6 +1,6 @@
 // One branch per error class (plan section 2.5), most specific first, plus a default branch, printing the
 // request ID, Ray ID and whether the same call can safely be sent again.
-// snippet:start handle_errors op.getAccount helper.isAlsoAskedError
+// snippet:start handle_errors op.performSearch helper.isAlsoAskedError
 import {
   AlsoAskedClient,
   APIConnectionError,
@@ -105,8 +105,8 @@ function explain(error: unknown): string {
 }
 
 try {
-  const account = await AlsoAskedClient.fromEnv().getAccount();
-  console.log(`Credits: ${account.credits}`);
+  const search = await AlsoAskedClient.fromEnv().performSearch(['how to grow broad beans', '']);
+  console.log(`Search ${search.id} is ${search.status}`);
 } catch (error) {
   if (!isAlsoAskedError(error)) {
     throw error;
