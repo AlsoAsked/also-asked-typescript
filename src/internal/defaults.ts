@@ -1,0 +1,55 @@
+/** The SDK's defaults, in milliseconds, matching `conformance/contract/defaults.json`. */
+export const REQUEST_TIMEOUT_SYNC_POST = 130_000;
+export const REQUEST_TIMEOUT_OTHER = 30_000;
+export const MAX_RETRIES = 2;
+export const MAX_RETRY_WAIT = 60_000;
+export const WAIT_TIMEOUT = 1_200_000;
+export const BACKOFF_BASE = 1000;
+export const BACKOFF_CAP = 8000;
+export const CONFLICT_MINIMUM_WAIT = 1000;
+export const CONFLICT_INTERVAL_CAP = 30_000;
+export const START_SEARCH_CONFLICT_BUDGET = 15_000;
+export const BODY_INACTIVITY_LIMIT = 30_000;
+export const SERVER_SYNCHRONOUS_WAIT = 90_000;
+export const ASYNC_FIRST_MARGIN = 10_000;
+export const POLL_GAPS: readonly number[] = [5000, 10_000, 20_000, 40_000];
+export const POLL_INTERVAL = 60_000;
+export const BODY_EXCERPT_LIMIT = 500;
+export const WEBHOOK_MAX_BODY_BYTES = 1_073_741_824;
+export const WEBHOOK_TOLERANCE_SECONDS = 300;
+export const IDEMPOTENCY_KEY_RETENTION = 86_400_000;
+const ITERATE_SEARCHES_COUNT = 100;
+
+/**
+ * The defaults the conformance construction check compares with `defaults.json`, in seconds.
+ *
+ * @returns The defaults keyed by their contract names.
+ */
+export function defaultsDump(): Record<string, unknown> {
+  return {
+    requestTimeout: {
+      synchronousPerformSearchPost: REQUEST_TIMEOUT_SYNC_POST / 1000,
+      other: REQUEST_TIMEOUT_OTHER / 1000,
+    },
+    maxRetries: MAX_RETRIES,
+    maxRetryWait: MAX_RETRY_WAIT / 1000,
+    waitTimeout: WAIT_TIMEOUT / 1000,
+    backoffBase: BACKOFF_BASE / 1000,
+    backoffCap: BACKOFF_CAP / 1000,
+    retryAfterJitter: [0, 1],
+    conflictMinimumWait: CONFLICT_MINIMUM_WAIT / 1000,
+    conflictIntervalCap: CONFLICT_INTERVAL_CAP / 1000,
+    startSearchConflictBudget: START_SEARCH_CONFLICT_BUDGET / 1000,
+    bodyInactivityLimit: BODY_INACTIVITY_LIMIT / 1000,
+    serverSynchronousWait: SERVER_SYNCHRONOUS_WAIT / 1000,
+    asyncFirstMargin: ASYNC_FIRST_MARGIN / 1000,
+    pollGaps: POLL_GAPS.map((gap) => gap / 1000),
+    pollInterval: POLL_INTERVAL / 1000,
+    bodyExcerptLength: BODY_EXCERPT_LIMIT,
+    webhookMaxBodyBytes: WEBHOOK_MAX_BODY_BYTES,
+    webhookTolerance: WEBHOOK_TOLERANCE_SECONDS,
+    idempotencyKeyRetention: IDEMPOTENCY_KEY_RETENTION / 1000,
+    idempotencyKeyClaimTimeout: 360,
+    iterateSearchesCount: ITERATE_SEARCHES_COUNT,
+  };
+}

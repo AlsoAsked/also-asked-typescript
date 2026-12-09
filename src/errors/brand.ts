@@ -58,7 +58,18 @@ function brandInstance(error: Error, errorClass: unknown): void {
   if (info !== undefined) {
     error.name = info.name;
   }
-  Object.defineProperty(error, 'retryable', { value: info?.retryable ?? false, enumerable: true });
+  // `message` is enumerable too, so a JSON form of the error keeps it; the transport `cause` stays hidden.
+  Object.defineProperty(error, 'message', {
+    value: error.message,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+  Object.defineProperty(error, 'retryable', {
+    value: info?.retryable ?? false,
+    enumerable: true,
+    configurable: true,
+  });
 }
 
 export { baseBrand, brand, brandInstance, hasBrand };

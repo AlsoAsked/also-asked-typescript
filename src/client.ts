@@ -1,7 +1,47 @@
 import type { Environment } from './enums.ts';
+import { RateLimitError } from './errors/api.ts';
+import { ConfigurationError } from './errors/base.ts';
+import { Call, SearchState } from './internal/call.ts';
+import {
+  type ClientConfig,
+  makeConfig,
+  validateCoordinates,
+  validateIdempotencyKey,
+  validateInteger,
+  validateSearchId,
+  validateTerms,
+} from './internal/config.ts';
+import {
+  POLL_GAPS,
+  POLL_INTERVAL,
+  REQUEST_TIMEOUT_OTHER,
+  REQUEST_TIMEOUT_SYNC_POST,
+  START_SEARCH_CONFLICT_BUDGET,
+  WAIT_TIMEOUT,
+} from './internal/defaults.ts';
+import { readEnvironment } from './internal/environment.ts';
+import { registerClient } from './internal/inspect.ts';
+import { makeError } from './internal/make-error.ts';
+import { Bound } from './internal/policy.ts';
+import { isSeams, realSeams, type Seams, seamsKey } from './internal/seams.ts';
+import {
+  asyncDecider,
+  polledSearch,
+  readAccount,
+  readPage,
+  readSearch,
+  searchBody,
+  startedSearch,
+  waitTimedOut,
+} from './internal/search-flow.ts';
+import { Transport } from './internal/transport.ts';
 import type { Account, ResponseMeta, Search, SearchPage, SearchSummary } from './models.ts';
 import type { ClientOptions, SearchOptions } from './options.ts';
-import { notImplemented, rejectNotImplemented } from './stub.ts';
+
+function seamsOf(options: ClientOptions): Seams {
+  const given: unknown = Reflect.get(options, seamsKey);
+  return isSeams(given) ? given : realSeams();
+}
 
 /**
  * The client for the AlsoAsked API.
@@ -14,6 +54,10 @@ import { notImplemented, rejectNotImplemented } from './stub.ts';
  * @public
  */
 export class AlsoAskedClient {
+  readonly #config: ClientConfig;
+  readonly #transport: Transport;
+  #closed = false;
+
   /**
    * Creates a client. The key is never read from the environment implicitly; use {@link AlsoAskedClient.fromEnv}
    * for that.
@@ -24,7 +68,10 @@ export class AlsoAskedClient {
    * unknown prefix without `baseUrl`, or an `environment` that doesn't match the key.
    */
   constructor(apiKey: string, options?: ClientOptions) {
-    throw notImplemented('new AlsoAskedClient()', apiKey, options);
+    const given = options ?? {};
+    this.#config = makeConfig(apiKey, given);
+    this.#transport = new Transport(this.#config, seamsOf(given));
+    registerClient(this, { baseUrl: this.#config.baseUrl });
   }
 
   /**
@@ -36,17 +83,33 @@ export class AlsoAskedClient {
    * @throws {@link ConfigurationError} when `ALSOASKED_API_KEY` is unset or invalid.
    */
   static fromEnv(options?: ClientOptions): AlsoAskedClient {
-    throw notImplemented('AlsoAskedClient.fromEnv()', options);
+    const key = readEnvironment('ALSOASKED_API_KEY');
+    if (key === undefined || key === '') {
+      throw makeError(
+        ConfigurationError,
+        'The environment variable ALSOASKED_API_KEY is not set. Create a key at https://alsoasked.com/developer/keys.',
+      );
+    }
+    const given = options ?? {};
+    const baseUrl = readEnvironment('ALSOASKED_BASE_URL');
+    const withBase =
+      given.baseUrl === undefined && baseUrl !== undefined && baseUrl !== ''
+        ? { ...given, baseUrl }
+        : given;
+    return new AlsoAskedClient(key, withBase);
   }
 
-  /** `live` or `sandbox`, from the key or the `environment` option. */
-  get environment(): Environment {
-    throw notImplemented('AlsoAskedClient.environment', this);
+  /**
+   * `live` or `sandbox`, from the key or the `environment` option; `null` when a custom `baseUrl` and an
+   * unrecognised key prefix leave it unknown.
+   */
+  get environment(): Environment | null {
+    return this.#config.environment;
   }
 
   /** Releases what the client created; optional, and the client can't be used afterwards. */
   close(): void {
-    throw notImplemented('AlsoAskedClient.close()', this);
+    this.#closed = true;
   }
 
   /**
@@ -60,7 +123,9 @@ export class AlsoAskedClient {
    * @returns The account, with `meta`.
    */
   async getAccount(options?: { readonly signal?: AbortSignal | undefined }): Promise<Account> {
-    return await rejectNotImplemented('getAccount', this, options);
+    const call = this.#call('GET', '/account', options?.signal);
+    const { reply, meta } = await this.#transport.request(call);
+    return readAccount(this.#transport.errors, call, reply, meta);
   }
 
   /**
@@ -77,7 +142,22 @@ export class AlsoAskedClient {
     /** Cancels the call. */
     readonly signal?: AbortSignal | undefined;
   }): Promise<SearchPage> {
-    return await rejectNotImplemented('listSearches', this, options);
+    validateInteger('page', options?.page);
+    validateInteger('count', options?.count);
+    const query: string[] = [];
+    if (options?.page !== undefined) {
+      query.push(`page=${String(options.page)}`);
+    }
+    if (options?.count !== undefined) {
+      query.push(`count=${String(options.count)}`);
+    }
+    const call = this.#call(
+      'GET',
+      `/search${query.length > 0 ? `?${query.join('&')}` : ''}`,
+      options?.signal,
+    );
+    const { reply, meta } = await this.#transport.request(call);
+    return readPage(this.#transport.errors, call, reply, meta);
   }
 
   /**
@@ -95,7 +175,13 @@ export class AlsoAskedClient {
     searchId: string,
     options?: { readonly signal?: AbortSignal | undefined },
   ): Promise<Search> {
-    return await rejectNotImplemented('getSearch', this, searchId, options);
+    const call = this.#call(
+      'GET',
+      `/search/${encodeURIComponent(validateSearchId(searchId))}`,
+      options?.signal,
+    );
+    const { reply, meta } = await this.#transport.request(call);
+    return readSearch(this.#transport.errors, call, reply, meta);
   }
 
   /**
@@ -109,7 +195,11 @@ export class AlsoAskedClient {
     searchId: string,
     options?: { readonly signal?: AbortSignal | undefined },
   ): Promise<ResponseMeta> {
-    return await rejectNotImplemented('deleteSearch', this, searchId, options);
+    const valid = validateSearchId(searchId);
+    const call = this.#call('DELETE', `/search/${encodeURIComponent(valid)}`, options?.signal);
+    call.deleteSearchId = valid;
+    const { meta } = await this.#transport.request(call);
+    return meta;
   }
 
   /**
@@ -142,7 +232,7 @@ export class AlsoAskedClient {
       readonly signal?: AbortSignal | undefined;
     },
   ): Promise<Search> {
-    return await rejectNotImplemented('performSearch', this, terms, options);
+    return await this.#performOrStart(terms, options ?? {}, true);
   }
 
   /**
@@ -167,7 +257,7 @@ export class AlsoAskedClient {
       readonly signal?: AbortSignal | undefined;
     },
   ): Promise<Search> {
-    return await rejectNotImplemented('startSearch', this, terms, options);
+    return await this.#performOrStart(terms, options ?? {}, false);
   }
 
   /**
@@ -191,7 +281,13 @@ export class AlsoAskedClient {
       readonly signal?: AbortSignal | undefined;
     },
   ): Promise<Search> {
-    return await rejectNotImplemented('waitForSearch', this, searchId, options);
+    const valid = validateSearchId(searchId);
+    const state = new SearchState('', { terms: [], options: {} }, this.#transport.seams.now());
+    state.searchId = valid;
+    const waitBound = new Bound(options?.waitTimeout ?? WAIT_TIMEOUT, () =>
+      this.#transport.seams.monotonic(),
+    );
+    return await this.#wait(valid, state, waitBound, options?.signal, true);
   }
 
   /**
@@ -204,7 +300,7 @@ export class AlsoAskedClient {
    * @param options - `page` to start from, `count` per request (default 100) and `signal`.
    * @returns The searches.
    */
-  iterateSearches(options?: {
+  async *iterateSearches(options?: {
     /** The page to start from; default 1. */
     readonly page?: number | undefined;
     /** Searches per request, 1 to 100; default 100. */
@@ -212,7 +308,31 @@ export class AlsoAskedClient {
     /** Cancels the walk. */
     readonly signal?: AbortSignal | undefined;
   }): AsyncIterableIterator<SearchSummary> {
-    throw notImplemented('iterateSearches', this, options);
+    const count = options?.count ?? 100;
+    let page = options?.page ?? 1;
+    validateInteger('page', page);
+    validateInteger('count', count);
+    const seen = new Set<string>();
+    let more = true;
+    while (more) {
+      let result: SearchPage;
+      try {
+        result = await this.listSearches({ page, count, signal: options?.signal });
+      } catch (error) {
+        if (error instanceof RateLimitError && error.page === undefined) {
+          Object.defineProperty(error, 'page', { value: page, enumerable: true });
+        }
+        throw error;
+      }
+      for (const item of result.results) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          yield item;
+        }
+      }
+      more = result.results.length > 0 && result.results.length >= count;
+      page += 1;
+    }
   }
 
   /**
@@ -221,6 +341,107 @@ export class AlsoAskedClient {
    * @returns The key.
    */
   newIdempotencyKey(): string {
-    throw notImplemented('newIdempotencyKey', this);
+    return validateIdempotencyKey(this.#transport.seams.newKey());
+  }
+
+  #call(method: string, path: string, signal: AbortSignal | undefined): Call {
+    if (this.#closed) {
+      throw makeError(ConfigurationError, 'The client is closed.');
+    }
+    const call = new Call(method, path);
+    call.signal = signal;
+    call.requestTimeout = this.#config.requestTimeout ?? REQUEST_TIMEOUT_OTHER;
+    call.timeoutIsDefault = this.#config.requestTimeout === null;
+    call.maxRetries = this.#config.maxRetries;
+    call.maxRetryWait = this.#config.maxRetryWait;
+    return call;
+  }
+
+  async #performOrStart(
+    terms: string | readonly string[],
+    options: SearchOptions & {
+      readonly waitTimeout?: number | undefined;
+      readonly signal?: AbortSignal | undefined;
+    },
+    wait: boolean,
+  ): Promise<Search> {
+    const values = validateTerms(terms);
+    validateInteger('depth', options.depth);
+    const key =
+      options.idempotencyKey === undefined
+        ? this.newIdempotencyKey()
+        : validateIdempotencyKey(options.idempotencyKey);
+    const coordinates = validateCoordinates(options.coordinates);
+    const { signal, waitTimeout, ...inputs } = options;
+    const { body, inputs: sent } = searchBody(values, {
+      ...inputs,
+      ...(coordinates === undefined ? {} : { coordinates }),
+    });
+    const { seams } = this.#transport;
+    const state = new SearchState(key, sent, seams.now());
+    state.asyncFirst = !wait || values.length > 1;
+    const monotonic = (): number => seams.monotonic();
+    const waitBound = new Bound(waitTimeout ?? WAIT_TIMEOUT, monotonic);
+    const call = this.#call('POST', '/search', signal);
+    call.isPost = true;
+    call.body = body;
+    call.idempotencyKey = key;
+    call.searchState = state;
+    call.asyncDecider = asyncDecider(waitBound);
+    call.conflictBound = wait ? null : new Bound(START_SEARCH_CONFLICT_BUDGET, monotonic);
+    call.waitBound = waitBound;
+    call.requestTimeout =
+      this.#config.requestTimeout ??
+      (wait && values.length === 1 ? REQUEST_TIMEOUT_SYNC_POST : REQUEST_TIMEOUT_OTHER);
+    const { reply, meta } = await this.#transport.request(call);
+    const { search, finished } = startedSearch(
+      this.#transport.errors,
+      call,
+      reply,
+      meta,
+      state,
+      wait,
+    );
+    if (finished) {
+      return search;
+    }
+    return await this.#wait(search.id, state, waitBound, signal, false);
+  }
+
+  async #wait(
+    searchId: string,
+    state: SearchState,
+    waitBound: Bound,
+    signal: AbortSignal | undefined,
+    immediate: boolean,
+  ): Promise<Search> {
+    const { seams } = this.#transport;
+    let pollIndex = 0;
+    let first = immediate;
+    let completed: Search | null = null;
+    while (completed === null) {
+      let gap = 0;
+      if (first) {
+        first = false;
+      } else {
+        gap = POLL_GAPS[pollIndex] ?? POLL_INTERVAL;
+        pollIndex += 1;
+      }
+      await seams.sleep(Math.min(gap, waitBound.remaining()), signal);
+      if (waitBound.expired()) {
+        throw waitTimedOut(state, searchId);
+      }
+      const configured = this.#config.requestTimeout ?? REQUEST_TIMEOUT_OTHER;
+      const call = this.#call('GET', `/search/${encodeURIComponent(searchId)}`, signal);
+      call.requestTimeout = Math.min(configured, waitBound.remaining());
+      call.searchState = state;
+      call.searchId = searchId;
+      call.idempotencyKey = state.idempotencyKey === '' ? null : state.idempotencyKey;
+      call.poll = true;
+      call.waitBound = waitBound;
+      const { reply, meta } = await this.#transport.request(call);
+      completed = polledSearch(this.#transport.errors, call, reply, meta, state);
+    }
+    return completed;
   }
 }
