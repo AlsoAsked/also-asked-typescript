@@ -22,6 +22,7 @@ app.post('/webhooks/alsoasked', async (context) => {
     const event = await verifyWebhook(context.req.raw, signingKey, { maxBodyBytes: 1_073_741_824 });
     if (event.environment === client.environment) {
       queue.push(event.search.id); // Queue the search ID, never the raw request.
+      console.log(`Queued search ${event.search.id}`);
     }
     return context.body(null, 204);
   } catch (error) {

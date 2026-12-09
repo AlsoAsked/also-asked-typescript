@@ -340,6 +340,7 @@ app.post(
       const ours = event.environment === client.environment;
       if (ours || (event.environment === null && ourSearches.has(event.search.id))) {
         queue.push(event.search.id); // Queue the search ID, never the raw request.
+        console.log(`Queued search ${event.search.id}`);
       }
       response.sendStatus(204);
     } catch (error) {

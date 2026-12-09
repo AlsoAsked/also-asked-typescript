@@ -29,6 +29,7 @@ await app.register((scope, _options, done) => {
       const event = await verifyWebhook(request.body as Buffer, request.headers, signingKey);
       if (event.environment === client.environment) {
         queue.push(event.search.id); // Queue the search ID, never the raw request.
+        console.log(`Queued search ${event.search.id}`);
       }
       return await reply.code(204).send();
     } catch (error) {

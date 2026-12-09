@@ -12,7 +12,8 @@ All notable changes to this project are documented in this file. The format is b
   forms), `signWebhookForTesting`, `sampleWebhookBody` and `isAlsoAskedError`.
 - `scripts/run-handlers.ts`, which has the mock server deliver a valid, tampered, stale, empty,
   other-environment and large webhook to the Express, Fastify, Hono, Next.js and Workers handlers. CI runs it with
-  the examples, and the release verify job runs the Express handler.
+  the examples, and the release verify job runs the Express handler. It also checks that each handler queued
+  the valid and the large event and ignored the one from the other environment.
 - An index of every example in `examples/README.md`.
 - The full CI of plan section 4.1: `lint`, `check`, `conformance and coverage` (every scenario in process and
   through the mock server, the results check, the examples and the coverage floors of 90 % overall and 100 % for
