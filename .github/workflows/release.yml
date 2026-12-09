@@ -115,7 +115,7 @@ jobs:
     name: verify
     needs: [build]
     environment: sandbox
-    # The memory budget job: 30 minutes, not the template's 15 (plan section 4.1).
+    # The memory budget runs here, so the job gets 30 minutes, not the template's 15 (plan section 4.1).
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i/spot=false/retry=false
     timeout-minutes: 30
     env:
@@ -187,6 +187,10 @@ jobs:
           node scripts/subproject.ts tests/package
       - name: Dependency audit
         run: mise run audit
+      - name: The README handler (Express) against mock deliveries
+        run: |
+          node scripts/subproject.ts examples
+          node scripts/run-handlers.ts express
       - name: Set up Node.js on the floor
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -203,7 +207,7 @@ jobs:
         env:
           ALSOASKED_API_KEY: ${{ secrets.ALSOASKED_API_KEY }}
         run: node tests/package/sandbox-smoke.mjs --release
-      - name: Memory budget on the built tarball
+      - name: Memory budget through the built tarball
         env:
           NODE_OPTIONS: --experimental-strip-types
         run: node scripts/memory-budget.ts
@@ -343,10 +347,11 @@ jobs:
 
   finish-npm:
     name: finish (npm)
-    needs: [build, publish]
-    # The owner approves this job after approving the staged version on npm. It runs when the publish job was
-    # skipped for the owner-made first upload as well.
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
+    needs: [build, verify, attest, publish]
+    # The owner approves this job after approving the staged version on npm. It also runs when the publish job
+    # was skipped for the owner-made first upload (NPM_SKIP_PUBLISH names this tag), and never after a failed
+    # verify or attest job.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.verify.result == 'success' && needs.attest.result == 'success' && (needs.publish.result == 'success' || (needs.publish.result == 'skipped' && vars.NPM_SKIP_PUBLISH == github.ref_name)) }}
     environment: npm-finish
     # BEGIN template: release-runner
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i/spot=false/retry=false
@@ -415,25 +420,31 @@ jobs:
         with:
           persist-credentials: false
           submodules: true
-      - name: Set up Node.js on the floor
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.11.18
+      - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22.12.0
+          node-version-file: .nvmrc
           package-manager-cache: false
-      - name: Install from npm and run the runtimes check
+      - name: Download what npm serves
         env:
           TAG: ${{ github.ref_name }}
         run: |
           version="${TAG#v}"
-          mkdir "$RUNNER_TEMP/post"
-          cp tests/runtimes/smoke.mjs "$RUNNER_TEMP/post/"
-          cd "$RUNNER_TEMP/post"
           # The package has no dependencies, so unpacking what the registry serves is the same as installing it.
           for attempt in 1 2 3 4 5; do
             echo "download attempt $attempt"
-            if npm pack "alsoasked@$version" --pack-destination "$PWD"; then break; fi
+            if npm pack "alsoasked@$version" --pack-destination "$RUNNER_TEMP"; then break; fi
             sleep 10
           done
-          mkdir -p node_modules/alsoasked
-          tar -xzf "alsoasked-$version.tgz" -C node_modules/alsoasked --strip-components=1
-          node smoke.mjs
+          mkdir -p tests/package/node_modules/alsoasked
+          tar -xzf "$RUNNER_TEMP/alsoasked-$version.tgz" -C tests/package/node_modules/alsoasked --strip-components=1
+      - name: Run the quick start against a mock session
+        run: node scripts/run-examples.ts --package
+      - name: Run the runtimes check
+        run: |
+          cp -r tests/package/node_modules tests/runtimes/node_modules
+          node tests/runtimes/smoke.mjs
