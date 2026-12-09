@@ -63,7 +63,7 @@
     "pack:tarball": "node scripts/pack.ts",
     "package": "node scripts/pack.ts && publint --strict && attw --pack .",
     "names": "node scripts/surface.ts --output .cache/surface.json && python3 conformance/tools/surface.py check --language typescript --actual .cache/surface.json",
-    "examples": "node scripts/subproject.ts examples typecheck",
+    "examples": "node scripts/subproject.ts examples typecheck && node scripts/subproject.ts examples/nextjs typecheck && node scripts/subproject.ts examples/workers typecheck",
     "consumer": "node scripts/subproject.ts tests/consumer && node scripts/consumer.ts",
     "test:package": "node scripts/subproject.ts tests/package && node tests/package/brand.mjs && node tests/package/brand.cjs",
     "check": "yarn locales:check && yarn lint && yarn build && yarn api && yarn package && yarn size && yarn examples && yarn test",

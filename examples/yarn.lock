@@ -5,13 +5,6 @@ __metadata:
   version: 10
   cacheKey: 10c0
 
-"@cloudflare/workers-types@npm:5.20261201.1":
-  version: 5.20261201.1
-  resolution: "@cloudflare/workers-types@npm:5.20261201.1"
-  checksum: 10c0/a3f312676a9b9368fd0f98118701d72683645a003ba5fe16a9bc39e692f36be9289dc60bfedcd95c2244247df0db8d1c967a7b3f7ddbe9dc81d5ec50aa0a593b
-  languageName: node
-  linkType: hard
-
 "@fastify/ajv-compiler@npm:^4.0.5":
   version: 4.0.8
   resolution: "@fastify/ajv-compiler@npm:4.0.8"
@@ -431,7 +424,6 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "alsoasked-examples@workspace:."
   dependencies:
-    "@cloudflare/workers-types": "npm:5.20261201.1"
     "@hono/node-server": "npm:2.1.11"
     "@types/express": "npm:5.0.6"
     "@types/node": "npm:26.6.11"

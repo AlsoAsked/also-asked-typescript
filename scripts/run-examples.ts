@@ -7,13 +7,13 @@
  * It needs the packed SDK installed into `examples/node_modules` (`yarn examples` does that) and Python 3.11 or
  * later for the mock server. `--write` records the output as the expected files instead of comparing it.
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { argv, env, execPath, exit, stderr, stdout } from 'node:process';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { startMockServer } from './mock-server.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const examples = `${root}examples`;
@@ -38,34 +38,11 @@ const RUNNABLE: Readonly<Record<string, string>> = {
   wait_timeout: 'core/wait-timeout.ts',
   bulk_search: 'core/bulk-search.ts',
   queue_job: 'jobs/bullmq/job.ts',
-  serverless: 'serverless/run.ts',
+  serverless: 'nextjs/run-serverless.ts',
   verify_webhook: 'core/verify-webhook.ts',
   testing: 'core/testing.ts',
 };
 const NO_SESSION: ReadonlySet<string> = new Set(['verify_webhook', 'testing']);
-
-async function startServer(directory: string): Promise<{ stop(): void; base: string }> {
-  const portFile = join(directory, 'port');
-  const child = spawn(
-    'python3',
-    ['-I', '-S', `${root}conformance/mock/server.py`, '--port', '0', '--port-file', portFile],
-    { stdio: 'ignore' },
-  );
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (existsSync(portFile) && readFileSync(portFile, 'utf8').trim() !== '') {
-      const port = readFileSync(portFile, 'utf8').trim();
-      return {
-        base: `http://127.0.0.1:${port}`,
-        stop: () => {
-          child.kill('SIGTERM');
-        },
-      };
-    }
-    await sleep(50);
-  }
-  child.kill('SIGKILL');
-  throw new Error("the mock server didn't write its port");
-}
 
 async function openSession(base: string, name: string): Promise<string> {
   const response = await fetch(`${base}/_mock/sessions`, {
@@ -95,7 +72,7 @@ const runnable: Readonly<Record<string, string>> = packageMode
 const workingDirectory = packageMode ? `${root}tests/package` : examples;
 const wanted = argv.slice(2).filter((arg) => !arg.startsWith('--'));
 const directory = mkdtempSync(join(tmpdir(), 'alsoasked-examples-'));
-const server = await startServer(directory);
+const server = await startMockServer(directory);
 let failures = 0;
 let ran = 0;
 try {

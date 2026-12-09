@@ -23,7 +23,7 @@ import { AlsoAskedClient } from 'alsoasked';
 const client = AlsoAskedClient.fromEnv();
 ```
 
-Server-side only: the API refuses cross-origin browser requests, and an API key must never reach a browser.
+Server-side use only (Node.js, Bun, Deno and Cloudflare Workers): an API key must never reach a browser.
 
 ## Quick start
 
@@ -362,8 +362,8 @@ app.listen(Number(process.env['PORT'] ?? 3000));
 | [Express](examples/webhooks/express/server.ts) | `express.raw({ type: 'application/json', limit })` | `raw` takes 100 KB by default |
 | [Fastify](examples/webhooks/fastify/server.ts) | A scoped `addContentTypeParser('application/json', { parseAs: 'buffer', bodyLimit })` | `bodyLimit` is 1 MiB by default |
 | [Hono](examples/webhooks/hono/server.ts) | `verifyWebhook(context.req.raw, key)` | None; the SDK's cap of 1 GiB applies |
-| [Next.js App Router](examples/webhooks/nextjs/app/api/webhooks/alsoasked/route.ts) | `verifyWebhook(request, key)` | A proxy buffers 10 MB; raise `experimental.proxyClientMaxBodySize`. Vercel Functions take 4.5 MB |
-| [Cloudflare Workers](examples/webhooks/workers/src/index.ts) | `verifyWebhook(request, key)` | 100 MB on Free and Pro, 128 MB of memory; can't be raised |
+| [Next.js App Router](examples/nextjs/app/api/webhooks/alsoasked/route.ts) | `verifyWebhook(request, key)` | A proxy buffers 10 MB; raise `experimental.proxyClientMaxBodySize`. Vercel Functions take 4.5 MB |
+| [Cloudflare Workers](examples/workers/src/webhook.ts) | `verifyWebhook(request, key)` | 100 MB on Free and Pro, 128 MB of memory; can't be raised |
 
 Answer `WebhookVerificationError` with 401, `WebhookMalformedBodyError` with a 2xx and a log line, and
 `WebhookBodyTooLargeError` with 413. The request form refuses a `Content-Length` above `maxBodyBytes` (1 GiB by
@@ -420,9 +420,9 @@ timeouts and 5xx retries still take up to about 2.5 minutes per call under the d
 ## Large bodies
 
 A 1,000-term search is about 67 MB at depth 2 and about 250 MB at depth 3. Decoding the generated 1,000-term
-depth-3 body (4.5 MB of JSON) takes about 0.02 seconds and about 19 MiB on Node.js 24; plan for about four times
-the body's size, and raise `--max-old-space-size` if a body of hundreds of megabytes doesn't fit the default heap
-(`node scripts/memory-budget.ts` records the figure). A response has no cap; the webhook request form reads at most
+depth-3 body (4.5 MB of JSON) takes about 0.06 seconds and about 54 MiB through the client on Node.js 24; plan for
+about twelve times the body's size, and raise `--max-old-space-size` if a body of hundreds of megabytes doesn't fit the default heap
+(`mise run memory` records the figure). A response has no cap; the webhook request form reads at most
 `maxBodyBytes`. Large bodies don't fit a Worker: use `notifyWebhooks: false` and poll with `waitForSearch`, as the
 bulk example does.
 
@@ -480,8 +480,8 @@ const search = await client.performSearch(terms, {
 console.log(`Search ${search.id}: ${search.status}`);
 ```
 
-For serverless handlers see [the Next.js route](examples/serverless/nextjs/app/api/searches/route.ts) and
-[the Worker](examples/serverless/workers/src/index.ts): `startSearch`, `maxRetryWait: 0` and a webhook.
+For serverless handlers see [the Next.js route](examples/nextjs/app/api/searches/route.ts) and
+[the Worker](examples/workers/src/serverless.ts): `startSearch`, `maxRetryWait: 0` and a webhook.
 
 ## Network
 

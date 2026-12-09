@@ -126,7 +126,8 @@ All extend `AlsoAskedError`; `isAlsoAskedError(value)` checks for it. Always add
   `InsufficientPlanError`, `InsufficientCreditsError`, `BadRequestError`, `NotFoundError`, `UnknownEndpointError`,
   `MethodNotAllowedError`, `ValidationError` (`fieldErrors`), `IdempotencyKeyMismatchError`, `RateLimitError`
   (`retryAfter`), `ServerError`.
-- `UnexpectedResponseError`, `APIConnectionError`, `APITimeoutError`.
+- `UnexpectedResponseError`, `APIConnectionError` and its subclass `APITimeoutError`. Check `APITimeoutError`
+  first, because `instanceof APIConnectionError` also matches it.
 - `SearchOutcomeUnknownError` (`idempotencyKey`, `retryBefore`), `SearchWaitTimeoutError` (`searchId`),
   `SearchDeletedError`.
 - `WebhookVerificationError` (`reason`), `WebhookMalformedBodyError`, `WebhookBodyTooLargeError`.
