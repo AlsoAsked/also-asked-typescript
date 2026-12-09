@@ -49,7 +49,13 @@ const body = examples
 const generated = `import * as sdk from '../../src/index.ts';
 import * as testing from '../../src/testing.ts';
 
-const { AlsoAskedClient, isAlsoAskedError, verifyWebhook, WebhookVerificationError } = sdk;
+const {
+  AlsoAskedClient,
+  isAlsoAskedError,
+  verifyWebhook,
+  WebhookMalformedBodyError,
+  WebhookVerificationError,
+} = sdk;
 const { sampleWebhookBody, signWebhookForTesting } = testing;
 declare const client: sdk.AlsoAskedClient;
 declare const signingKey: string;

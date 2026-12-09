@@ -1,5 +1,6 @@
 // A BullMQ job that keeps the idempotency key with the job, so a redelivery can't charge twice.
 // snippet:start queue_job op.performSearch helper.newIdempotencyKey
+import { fileURLToPath } from 'node:url';
 import { AlsoAskedClient } from 'alsoasked';
 import { type Queue, Worker } from 'bullmq';
 
@@ -27,7 +28,7 @@ async function enqueue(queue: Queue<SearchJob>, terms: readonly string[]): Promi
 //   await enqueue(new Queue<SearchJob>('searches', { connection }), ['When to plant out broad beans?']);
 export { enqueue, runSearch, Worker };
 
-if (import.meta.main) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // The example scenario answers this one direct call.
   const idempotencyKey = AlsoAskedClient.fromEnv().newIdempotencyKey();
   console.log(await runSearch({ terms: ['When to plant out broad beans?'], idempotencyKey }));

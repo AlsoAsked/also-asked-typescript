@@ -85,6 +85,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The `verifyWebhook` doc example answers 2xx and logs a `WebhookMalformedBodyError`, and the BullMQ example no
+  longer uses `import.meta.main`, which Node.js 22.12 lacks.
 - `package.json` files keep the layout Yarn writes, so `yarn install` in CI no longer leaves a Biome
   formatting difference.
 - The conformance submodule is at `b29858b`, whose names table lists this stub's proposed names, so the names
