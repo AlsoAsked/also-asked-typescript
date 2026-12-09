@@ -1,0 +1,6 @@
+[
+  {
+    "id": "wire/compressed-body-short#gzip-no-trailer",
+    "reason": "Node's fetch (undici) decodes gzip with a lenient final flush, so a stream that ends without its trailer gives the whole body and no error; the SDK sees a complete JSON document. Bun and Deno decode inside the runtime too. The conformance repo should mark this case not applicable to TypeScript before 1.0.0."
+  }
+]
