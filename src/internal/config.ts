@@ -3,6 +3,7 @@ import { ConfigurationError, InvalidArgumentError } from '../errors/base.ts';
 import type { Coordinates } from '../models.ts';
 import type { ClientOptions } from '../options.ts';
 import { VERSION } from '../version.ts';
+import { MAX_RETRIES, MAX_RETRY_WAIT } from './defaults.ts';
 import { isRecord } from './guards.ts';
 import { makeError } from './make-error.ts';
 
@@ -13,6 +14,8 @@ const IDEMPOTENCY_KEY_PATTERN = /^[\u0021\u0023-\u002B\u002D-\u005B\u005D-\u007E
 const SEARCH_ID_PATTERN = /^[A-Za-z0-9]+$/u;
 const CONTROL_PATTERN = /\p{Cc}/u;
 const SPACE_OR_CONTROL_PATTERN = /[\s\p{Cc}]/u;
+// `fetch` sends only these in a header: visible ASCII for a key, and ASCII with spaces for a User-Agent suffix.
+const NON_ASCII_PATTERN = /[^\x20-\x7E]/u;
 const EXAMPLE_BASE_URL = 'https://alsoaskedapi.com/v1.1';
 
 /** The validated, immutable configuration of a client. */
@@ -50,6 +53,10 @@ function member(source: unknown, ...path: readonly string[]): string | undefined
 /** Returns the `(<runtime>/<version>)` part of the User-Agent. */
 function runtimeToken(): string {
   const globals: Readonly<Record<string, unknown>> = globalThis;
+  // A Worker with `nodejs_compat` also has `process.versions.node`, so the Workers marker comes first.
+  if (member(globals['navigator'], 'userAgent') === 'Cloudflare-Workers') {
+    return 'workers/unknown';
+  }
   const bun = member(globals['process'], 'versions', 'bun');
   if (bun !== undefined) {
     return `bun/${bun}`;
@@ -143,39 +150,67 @@ function nonNegativeNumber(name: string, value: number | undefined): number | nu
  * @returns The configuration.
  * @throws {@link ConfigurationError} for a bad key, option or environment.
  */
-export function makeConfig(apiKey: string, options: ClientOptions): ClientConfig {
+function checkApiKey(apiKey: string): void {
   if (typeof apiKey !== 'string' || apiKey === '') {
     throw configurationError('The API key is empty.');
   }
   if (SPACE_OR_CONTROL_PATTERN.test(apiKey)) {
     throw configurationError('The API key contains whitespace or control characters.');
   }
+  if (NON_ASCII_PATTERN.test(apiKey)) {
+    throw configurationError('The API key contains characters outside printable ASCII.');
+  }
+}
+
+function checkUserAgentSuffix(suffix: string | undefined): void {
+  if (suffix !== undefined && CONTROL_PATTERN.test(suffix)) {
+    throw configurationError('userAgentSuffix must be text without control characters.');
+  }
+  if (suffix !== undefined && NON_ASCII_PATTERN.test(suffix)) {
+    throw configurationError('userAgentSuffix must be printable ASCII.');
+  }
+}
+
+/** Resolves the environment from the key's prefix and the `environment` option, which only asserts it. */
+function resolveEnvironment(apiKey: string, options: ClientOptions): Environment | null {
+  const inferred = inferEnvironment(apiKey);
+  if (options.environment === undefined) {
+    return inferred;
+  }
+  if (options.environment !== Environment.LIVE && options.environment !== Environment.SANDBOX) {
+    throw configurationError("environment must be 'live' or 'sandbox'.");
+  }
+  if (inferred !== null && inferred !== options.environment) {
+    throw configurationError(`The API key is for ${inferred}, not ${options.environment}.`);
+  }
+  if (inferred === null && options.baseUrl === undefined) {
+    throw configurationError("The API key's prefix isn't recognised; pass baseUrl to use it.");
+  }
+  return options.environment;
+}
+
+/**
+ * Validates the constructor arguments and resolves the environment and base URL.
+ *
+ * @param apiKey - The API key.
+ * @param options - The client options.
+ * @returns The configuration.
+ * @throws {@link ConfigurationError} for a bad key, option or environment.
+ */
+export function makeConfig(apiKey: string, options: ClientOptions): ClientConfig {
+  checkApiKey(apiKey);
   const requestTimeout = nonNegativeNumber('requestTimeout', options.requestTimeout);
-  const maxRetryWait = nonNegativeNumber('maxRetryWait', options.maxRetryWait) ?? 60_000;
-  const maxRetries = options.maxRetries ?? 2;
+  const maxRetryWait = nonNegativeNumber('maxRetryWait', options.maxRetryWait) ?? MAX_RETRY_WAIT;
+  const maxRetries = options.maxRetries ?? MAX_RETRIES;
   if (!Number.isInteger(maxRetries) || maxRetries < 0) {
     throw configurationError('maxRetries must be a non-negative integer.');
   }
   const suffix = options.userAgentSuffix;
-  if (suffix !== undefined && CONTROL_PATTERN.test(suffix)) {
-    throw configurationError('userAgentSuffix must be text without control characters.');
-  }
+  checkUserAgentSuffix(suffix);
   if (options.httpClient !== undefined && typeof options.httpClient !== 'function') {
     throw configurationError('httpClient must be a fetch function.');
   }
-  let environment = inferEnvironment(apiKey);
-  if (options.environment !== undefined) {
-    if (options.environment !== Environment.LIVE && options.environment !== Environment.SANDBOX) {
-      throw configurationError("environment must be 'live' or 'sandbox'.");
-    }
-    if (environment !== null && environment !== options.environment) {
-      throw configurationError(`The API key is for ${environment}, not ${options.environment}.`);
-    }
-    if (environment === null && options.baseUrl === undefined) {
-      throw configurationError("The API key's prefix isn't recognised; pass baseUrl to use it.");
-    }
-    ({ environment } = options);
-  }
+  const environment = resolveEnvironment(apiKey, options);
   let baseUrl: string;
   if (options.baseUrl === undefined) {
     if (environment === null) {
@@ -271,7 +306,7 @@ export function validateCoordinates(coordinates: Coordinates | undefined): Coord
   ) {
     throw invalidArgument('coordinates', 'coordinates must hold two finite numbers.');
   }
-  return coordinates;
+  return Object.freeze({ latitude: coordinates.latitude, longitude: coordinates.longitude });
 }
 
 /**

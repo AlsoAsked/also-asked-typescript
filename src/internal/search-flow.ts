@@ -1,7 +1,7 @@
 import type { ResponseMeta, Search } from '../models.ts';
 import type { SearchInputs, SearchOptions } from '../options.ts';
-import type { Call, SearchState } from './call.ts';
-import { decodeAccount, decodePage, decodeSearch, parseJson } from './decode.ts';
+import type { Exchange, SearchState } from './call.ts';
+import { DecodeError, decodeAccount, decodePage, decodeSearch, parseJson } from './decode.ts';
 import { ASYNC_FIRST_MARGIN, SERVER_SYNCHRONOUS_WAIT } from './defaults.ts';
 import { deletedError, waitTimeoutError } from './failures.ts';
 import type { SearchModel } from './model-classes.ts';
@@ -46,17 +46,21 @@ export function asyncDecider(waitBound: Bound): (effectiveTimeout: number) => bo
     waitBound.remaining() < SERVER_SYNCHRONOUS_WAIT + ASYNC_FIRST_MARGIN;
 }
 
-/** Decodes a successful body, turning anything malformed into `UnexpectedResponseError`. */
-function decodeOrUnexpected<T>(
+/** Decodes a successful body, turning a body that doesn't decode into `UnexpectedResponseError`. */
+export function decodeOrUnexpected<T>(
   errors: ResponseErrors,
-  call: Call,
+  exchange: Exchange,
   reply: Reply,
   decode: (wire: unknown) => T,
+  resendKey: string | null = null,
 ): T {
   try {
     return decode(parseJson(reply.body));
   } catch (error) {
-    throw errors.unexpected(reply, call, error);
+    if (error instanceof DecodeError) {
+      throw errors.unexpected(reply, exchange, error, resendKey);
+    }
+    throw error;
   }
 }
 
@@ -64,54 +68,54 @@ function decodeOrUnexpected<T>(
  * Decodes the account.
  *
  * @param errors - The error builder.
- * @param call - The call.
+ * @param exchange - The request's retry state.
  * @param reply - The response.
  * @param meta - The response's metadata.
  * @returns The account.
  */
 export function readAccount(
   errors: ResponseErrors,
-  call: Call,
+  exchange: Exchange,
   reply: Reply,
   meta: ResponseMeta,
 ): ReturnType<typeof decodeAccount> {
-  return decodeOrUnexpected(errors, call, reply, (wire) => decodeAccount(wire, meta));
+  return decodeOrUnexpected(errors, exchange, reply, (wire) => decodeAccount(wire, meta));
 }
 
 /**
  * Decodes one page of the history.
  *
  * @param errors - The error builder.
- * @param call - The call.
+ * @param exchange - The request's retry state.
  * @param reply - The response.
  * @param meta - The response's metadata.
  * @returns The page.
  */
 export function readPage(
   errors: ResponseErrors,
-  call: Call,
+  exchange: Exchange,
   reply: Reply,
   meta: ResponseMeta,
 ): ReturnType<typeof decodePage> {
-  return decodeOrUnexpected(errors, call, reply, (wire) => decodePage(wire, meta));
+  return decodeOrUnexpected(errors, exchange, reply, (wire) => decodePage(wire, meta));
 }
 
 /**
  * Decodes a search.
  *
  * @param errors - The error builder.
- * @param call - The call.
+ * @param exchange - The request's retry state.
  * @param reply - The response.
  * @param meta - The response's metadata.
  * @returns The search.
  */
 export function readSearch(
   errors: ResponseErrors,
-  call: Call,
+  exchange: Exchange,
   reply: Reply,
   meta: ResponseMeta,
 ): SearchModel {
-  return decodeOrUnexpected(errors, call, reply, (wire) => decodeSearch(wire, meta));
+  return decodeOrUnexpected(errors, exchange, reply, (wire) => decodeSearch(wire, meta));
 }
 
 /**
@@ -121,25 +125,26 @@ export function readSearch(
  */
 export function startedSearch(
   errors: ResponseErrors,
-  call: Call,
+  exchange: Exchange,
   reply: Reply,
   meta: ResponseMeta,
   state: SearchState,
   wait: boolean,
 ): { readonly search: Search; readonly finished: boolean } {
-  let search: SearchModel;
-  try {
-    search = decodeSearch(parseJson(reply.body), meta);
-  } catch (error) {
-    throw errors.unexpected(reply, call, error, state.ambiguous ? state.idempotencyKey : null);
-  }
+  const search = decodeOrUnexpected(
+    errors,
+    exchange,
+    reply,
+    (wire) => decodeSearch(wire, meta),
+    state.ambiguous ? state.idempotencyKey : null,
+  );
   if (search.isDeleted) {
     if (!wait) {
       return { search, finished: true };
     }
     throw deletedError(search.id, {
       key: state.idempotencyKey,
-      identity: errors.identityOf(reply, call),
+      identity: errors.identityOf(reply, exchange),
       meta,
       whileWaiting: false,
     });
@@ -157,19 +162,19 @@ export function startedSearch(
  */
 export function polledSearch(
   errors: ResponseErrors,
-  call: Call,
+  exchange: Exchange,
   reply: Reply,
   meta: ResponseMeta,
   state: SearchState,
 ): Search | null {
-  const search = readSearch(errors, call, reply, meta);
+  const search = readSearch(errors, exchange, reply, meta);
   state.lastSearch = search;
   state.lastMeta = meta;
   const key = state.idempotencyKey === '' ? null : state.idempotencyKey;
   if (search.isDeleted) {
     throw deletedError(search.id, {
       key,
-      identity: errors.identityOf(reply, call),
+      identity: errors.identityOf(reply, exchange),
       meta,
       whileWaiting: true,
     });

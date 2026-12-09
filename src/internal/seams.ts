@@ -1,9 +1,10 @@
+import type { ClientConfig } from './config.ts';
 import { BODY_INACTIVITY_LIMIT } from './defaults.ts';
 
 /**
  * The internal seams of a client: clock, sleep, timers, randomness, key generation, the body inactivity limit
- * and an observer of each attempt's time-to-headers limit. Only tests replace them, through
- * {@link seamsKey}; none is public API.
+ * and observers of each attempt's time-to-headers limit and of the resolved configuration. Only tests replace
+ * them, through `withSeams` in `client.ts`; none is public API.
  */
 export interface Seams {
   /** The wall clock, in milliseconds since the epoch. */
@@ -22,10 +23,9 @@ export interface Seams {
   bodyInactivityLimit: number;
   /** Called with each attempt's time-to-headers limit, in milliseconds, before it is sent. */
   onAttempt: ((timeToHeaders: number) => void) | undefined;
+  /** Called once with the configuration a client resolved, when it is constructed. */
+  observeConfig: ((config: ClientConfig) => void) | undefined;
 }
-
-/** The property key under which a test hands a replacement {@link Seams} to the client constructor. */
-export const seamsKey: symbol = Symbol.for('alsoasked.seams');
 
 /**
  * Returns the error an aborted signal stands for: its reason, or the standard `AbortError`.
@@ -37,22 +37,6 @@ export function abortReason(signal: AbortSignal): Error {
   return signal.reason instanceof Error
     ? signal.reason
     : new DOMException('This operation was aborted', 'AbortError');
-}
-
-/**
- * Checks that a value a test handed to the constructor has the shape of {@link Seams}.
- *
- * @param value - The value found under {@link seamsKey}.
- * @returns Whether it is a set of seams.
- */
-export function isSeams(value: unknown): value is Seams {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'now' in value &&
-    'sleep' in value &&
-    'setTimer' in value
-  );
 }
 
 async function realSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
@@ -104,5 +88,6 @@ export function realSeams(): Seams {
     newKey: () => crypto.randomUUID(),
     bodyInactivityLimit: BODY_INACTIVITY_LIMIT,
     onAttempt: undefined,
+    observeConfig: undefined,
   };
 }

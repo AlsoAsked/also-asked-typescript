@@ -18,7 +18,9 @@ export const BODY_EXCERPT_LIMIT = 500;
 export const WEBHOOK_MAX_BODY_BYTES = 1_073_741_824;
 export const WEBHOOK_TOLERANCE_SECONDS = 300;
 export const IDEMPOTENCY_KEY_RETENTION = 86_400_000;
-const ITERATE_SEARCHES_COUNT = 100;
+export const ITERATE_SEARCHES_COUNT = 100;
+/** The jitter added to a `Retry-After` wait or a 409 wait: a uniform draw up to this many milliseconds. */
+export const RETRY_AFTER_JITTER = 1000;
 
 /**
  * The defaults the conformance construction check compares with `defaults.json`, in seconds.
@@ -36,7 +38,7 @@ export function defaultsDump(): Record<string, unknown> {
     waitTimeout: WAIT_TIMEOUT / 1000,
     backoffBase: BACKOFF_BASE / 1000,
     backoffCap: BACKOFF_CAP / 1000,
-    retryAfterJitter: [0, 1],
+    retryAfterJitter: [0, RETRY_AFTER_JITTER / 1000],
     conflictMinimumWait: CONFLICT_MINIMUM_WAIT / 1000,
     conflictIntervalCap: CONFLICT_INTERVAL_CAP / 1000,
     startSearchConflictBudget: START_SEARCH_CONFLICT_BUDGET / 1000,

@@ -192,7 +192,7 @@
       "linter": {
         "rules": {
           "correctness": { "noNodejsModules": "off" },
-          "style": { "noDefaultExport": "off" }
+          "style": { "noDefaultExport": "off", "noProcessEnv": "off" }
         }
       }
     },

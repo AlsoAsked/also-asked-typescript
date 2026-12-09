@@ -1,12 +1,10 @@
 /** Runs one scenario in process (virtual time) or through the mock server, and returns its result entry. */
 import { inspect } from 'node:util';
-import { AlsoAskedClient } from '../../src/client.ts';
+import { AlsoAskedClient, withSeams } from '../../src/client.ts';
 import { defaultsDump } from '../../src/internal/defaults.ts';
-import { inspectClient } from '../../src/internal/inspect.ts';
-import { realSeams, type Seams, seamsKey } from '../../src/internal/seams.ts';
-import { webhookClock } from '../../src/internal/webhook-clock.ts';
+import { realSeams, type Seams } from '../../src/internal/seams.ts';
 import { signWebhookForTesting } from '../../src/testing.ts';
-import { verifyWebhook } from '../../src/webhooks.ts';
+import { verifyWebhookAt } from '../../src/webhooks.ts';
 import {
   apiKeyOf,
   DEFAULT_CLOCK_START,
@@ -133,11 +131,10 @@ export async function runVector(
 ): Promise<{ value: unknown; reads?: Json }> {
   const body = new Uint8Array(Buffer.from(vector.body.base64 as string, 'base64'));
   const key = vectorKey(vector);
-  const previous = webhookClock.now;
-  webhookClock.now = () => Number(vector.now);
+  const now = (): number => Number(vector.now);
   try {
     if (form === 'raw') {
-      return { value: await verifyWebhook(body, vectorHeaders(vector), key) };
+      return { value: await verifyWebhookAt(now, body, vectorHeaders(vector), key) };
     }
     const chunkBytes = Number(vector.reads?.chunkBytes ?? 64 * 1024);
     let chunksRead = 0;
@@ -175,15 +172,13 @@ export async function runVector(
     const options =
       vector.maxBodyBytes === null ? undefined : { maxBodyBytes: Number(vector.maxBodyBytes) };
     try {
-      const value = await verifyWebhook(request, key, options);
+      const value = await verifyWebhookAt(now, request, key, options);
       return { value, reads: { chunksRead, cancelled } };
     } catch (error) {
       return { value: error, reads: { chunksRead, cancelled } };
     }
   } catch (error) {
     return { value: error };
-  } finally {
-    webhookClock.now = previous;
   }
 }
 
@@ -355,7 +350,7 @@ function checkOutcome(
       }
     }
     const message = String(dump.message);
-    const stepValues = valuesFor(stepId, actual, values);
+    const stepValues = valuesFor(actual, values);
     for (const text of (want.messageContains ?? []) as string[]) {
       const part = fill(text, stepValues);
       if (!message.includes(part)) {
@@ -378,7 +373,7 @@ function checkOutcome(
     return failures;
   }
   if ('cancelled' in expected) {
-    if (!(actual instanceof Error) || (actual.name !== 'AbortError' && actual.name !== 'Error')) {
+    if (!(actual instanceof Error) || actual.name !== 'AbortError') {
       failures.push(`${stepId}: expected cancellation, got ${errorClass(actual)}`);
     }
     return failures;
@@ -427,11 +422,7 @@ function checkOutcome(
   return failures;
 }
 
-function valuesFor(
-  stepId: string,
-  error: unknown,
-  base: Readonly<Record<string, string>>,
-): Record<string, string> {
+function valuesFor(error: unknown, base: Readonly<Record<string, string>>): Record<string, string> {
   const fields = error as Record<string, unknown>;
   const out: Record<string, string> = { ...base };
   if (typeof fields['idempotencyKey'] === 'string') {
@@ -440,7 +431,6 @@ function valuesFor(
   if (typeof fields['searchId'] === 'string') {
     out['searchId'] = fields['searchId'];
   }
-  void stepId;
   return out;
 }
 
@@ -453,7 +443,7 @@ function buildClient(
 ): AlsoAskedClient {
   const spec: Json = scenario.client ?? {};
   const key = apiKeyOf(scenario);
-  const options: Record<string | symbol, unknown> = {};
+  const options: Record<string, unknown> = {};
   const given: Record<string, Json> = { ...(spec.options ?? {}) };
   for (const name of ['requestTimeout', 'maxRetryWait']) {
     if (name in given) {
@@ -472,11 +462,12 @@ function buildClient(
   if (httpClient !== undefined) {
     options['httpClient'] = httpClient;
   }
-  options[seamsKey] = seams;
   if (spec.construct === 'fromEnv') {
-    return withEnvironment(spec, key, placeholders, () => AlsoAskedClient.fromEnv(options));
+    return withEnvironment(spec, key, placeholders, () =>
+      withSeams(seams, () => AlsoAskedClient.fromEnv(options)),
+    );
   }
-  return new AlsoAskedClient(key, options);
+  return withSeams(seams, () => new AlsoAskedClient(key, options));
 }
 
 function withEnvironment<T>(
@@ -521,8 +512,15 @@ function constructFailures(
   const failures: string[] = [];
   const secret = apiKeyOf(scenario);
   let client: AlsoAskedClient | undefined;
+  let baseUrl: string | undefined;
+  const observing: Seams = {
+    ...seams,
+    observeConfig: (config) => {
+      baseUrl = config.baseUrl;
+    },
+  };
   try {
-    client = buildClient(scenario, placeholders, seams, undefined);
+    client = buildClient(scenario, placeholders, observing, undefined);
   } catch (error) {
     if (!('error' in expected)) {
       return [`unexpected construction error ${String(error)}`];
@@ -551,7 +549,7 @@ function constructFailures(
   }
   const value = {
     environment: client.environment,
-    baseUrl: inspectClient(client)?.baseUrl,
+    baseUrl,
     defaults: defaultsDump(),
   };
   failures.push(...missing(value, expected.value, 'construct'));
@@ -718,8 +716,10 @@ export async function runScenario(
       failures.push(`elapsed ${elapsed} outside ${JSON.stringify(bounds)}`);
     }
   }
-  if (fake !== undefined && cancels.length === 0) {
-    if (fake.remaining > 0) {
+  if (fake !== undefined) {
+    // A cancelled call leaves the exchanges of its unsent attempts unconsumed, so only a scenario without a
+    // cancel must use every one; the requests that were sent are checked either way.
+    if (fake.remaining > 0 && cancels.length === 0) {
       failures.push(`unconsumed exchanges: ${fake.remaining}`);
     }
     for (const exchange of fake.exchanges) {

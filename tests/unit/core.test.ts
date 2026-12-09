@@ -11,9 +11,8 @@ import {
 } from '../../src/index.ts';
 import { Bound, backoff, boundedDelay, classify } from '../../src/internal/policy.ts';
 import { parseRetryAfter, Reply } from '../../src/internal/reply.ts';
-import { webhookClock } from '../../src/internal/webhook-clock.ts';
 import { sampleWebhookBody, signWebhookForTesting } from '../../src/testing.ts';
-import { verifyWebhook } from '../../src/webhooks.ts';
+import { verifyWebhook, verifyWebhookAt } from '../../src/webhooks.ts';
 
 const KEY =
   'a4eada62142bd9a915beed71244e83bb7651c34e0d1d29f30c40ed07480134d41b3844904db156b903ec130d1cb0a5cf';
@@ -116,22 +115,19 @@ describe('Retry-After', () => {
 describe('webhook verification', () => {
   it('verifies a signed body and rejects a tampered one', async () => {
     const now = 1_796_126_400;
-    webhookClock.now = () => now;
     const body = sampleWebhookBody();
     const headers = await signWebhookForTesting(body, KEY, new Date(now * 1000));
-    const event = await verifyWebhook(body, headers, KEY);
+    const event = await verifyWebhookAt(() => now, body, headers, KEY);
     expect(event.search.isComplete).toBe(true);
     const tampered = body.slice();
     tampered[10] = (tampered[10] ?? 0) + 1;
-    await expect(verifyWebhook(tampered, headers, KEY)).rejects.toMatchObject({
+    await expect(verifyWebhookAt(() => now, tampered, headers, KEY)).rejects.toMatchObject({
       reason: 'signature_mismatch',
     });
-    webhookClock.now = () => Date.now() / 1000;
   });
 
   it('accepts any header-name casing', async () => {
     const now = 1_796_126_400;
-    webhookClock.now = () => now;
     const body = sampleWebhookBody();
     const headers = await signWebhookForTesting(body, KEY, new Date(now * 1000));
     const mixed = Object.fromEntries(
@@ -143,23 +139,20 @@ describe('webhook verification', () => {
         value,
       ]),
     );
-    await expect(verifyWebhook(body, mixed, KEY)).resolves.toBeDefined();
-    webhookClock.now = () => Date.now() / 1000;
+    await expect(verifyWebhookAt(() => now, body, mixed, KEY)).resolves.toBeDefined();
   });
 
   it('never accepts a body it was not signed with', async () => {
     const now = 1_796_126_400;
-    webhookClock.now = () => now;
     const headers = await signWebhookForTesting(sampleWebhookBody(), KEY, new Date(now * 1000));
     await fc.assert(
       fc.asyncProperty(fc.uint8Array({ minLength: 1, maxLength: 64 }), async (other) => {
-        await expect(verifyWebhook(other, headers, KEY)).rejects.toBeInstanceOf(
+        await expect(verifyWebhookAt(() => now, other, headers, KEY)).rejects.toBeInstanceOf(
           WebhookVerificationError,
         );
       }),
       { numRuns: 25 },
     );
-    webhookClock.now = () => Date.now() / 1000;
   });
 
   it('refuses a parsed body with the framework fix in its message', async () => {

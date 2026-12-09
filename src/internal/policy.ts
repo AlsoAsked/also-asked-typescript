@@ -3,6 +3,7 @@ import {
   BACKOFF_CAP,
   CONFLICT_INTERVAL_CAP,
   CONFLICT_MINIMUM_WAIT,
+  RETRY_AFTER_JITTER,
 } from './defaults.ts';
 
 /** A bound on the time a call may take, on the monotonic clock. */
@@ -82,7 +83,7 @@ export function classify(input: Classification, draw: () => number): Action {
       Math.max(input.retryAfter ?? 0, CONFLICT_MINIMUM_WAIT) * 2 ** (input.conflictAttempt - 1);
     return {
       kind: 'retry',
-      delay: Math.min(raw, CONFLICT_INTERVAL_CAP) + draw() * 1000,
+      delay: Math.min(raw, CONFLICT_INTERVAL_CAP) + draw() * RETRY_AFTER_JITTER,
       ambiguous: true,
       conflict: true,
       rateLimited: false,
@@ -95,7 +96,7 @@ export function classify(input: Classification, draw: () => number): Action {
     const delay =
       input.retryAfter === null
         ? backoff(input.retryNumber, draw())
-        : input.retryAfter + draw() * 1000;
+        : input.retryAfter + draw() * RETRY_AFTER_JITTER;
     return { kind: 'retry', delay, ambiguous: false, conflict: false, rateLimited: true };
   }
   if (status >= 500 && status !== 525 && status !== 526) {
