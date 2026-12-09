@@ -188,7 +188,7 @@ export class ResponseErrors {
     const state = spec.searchState;
     if (reply.status >= 300 && reply.status < 400) {
       const redirect = this.unexpected(reply, exchange, null, null, identity);
-      return state?.ambiguous === true && spec.idempotencyKey !== null
+      return exchange.isPost && state?.ambiguous === true && spec.idempotencyKey !== null
         ? this.outcomeUnknown(state, redirect, reply, exchange.attemptNumber, identity)
         : redirect;
     }
@@ -230,6 +230,7 @@ export class ResponseErrors {
       setFields(error, { fieldErrors: decodeFieldErrors(body?.['errors']) });
     }
     if (
+      exchange.isPost &&
       state?.ambiguous === true &&
       spec.idempotencyKey !== null &&
       !(bodyType !== null && PROVES_NO_SEARCH.has(bodyType))

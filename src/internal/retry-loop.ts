@@ -234,9 +234,6 @@ export class RetryLoop {
   #deadlineExpired(exchange: Exchange, reply: Reply | null): Error {
     const { spec } = exchange;
     const state = spec.searchState;
-    if (state !== null && (state.ambiguous || exchange.ambiguous)) {
-      return this.#outcomeUnknown(exchange, state, reply, undefined);
-    }
     const knownId = spec.searchId ?? state?.searchId ?? null;
     if (knownId !== null) {
       const meta = reply === null ? null : metaOf(reply, spec.idempotencyKey);
@@ -247,6 +244,10 @@ export class RetryLoop {
         meta: meta ?? state?.lastMeta ?? null,
         retryAfter: reply === null ? null : this.#errors.retryAfter(reply),
       });
+    }
+    // Only a POST whose outcome is unknown can end this way; once the search ID is known, a wait ends above.
+    if (state !== null && (state.ambiguous || exchange.ambiguous)) {
+      return this.#outcomeUnknown(exchange, state, reply, undefined);
     }
     if (reply?.status === 429) {
       return this.#errors.errorFor(reply, exchange);

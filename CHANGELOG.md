@@ -85,6 +85,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- A poll that fails after a lost `POST /search` raises its own error (`NotFoundError`, `ServerError` or
+  `SearchWaitTimeoutError`) instead of `SearchOutcomeUnknownError`, which only a POST can raise.
+- A `waitTimeout` that is `NaN` or negative is an `InvalidArgumentError`, and a timer longer than `setTimeout`
+  allows (2^31 - 1 ms) is clamped instead of firing at once.
+- An injected `fetch` that followed a redirect gives `UnexpectedResponseError`, and the request an injected `fetch`
+  attaches to its error no longer reaches `util.inspect` of ours, so the API key can't show there.
+- A `Map` of headers gives `WebhookVerificationError` (401) and a `Uint16Array` body gives `InvalidArgumentError`.
+- Coverage counts `src/index.ts` too, as plan section 4.1 allows excluding only the locale constants.
 - The `verifyWebhook` doc example answers 2xx and logs a `WebhookMalformedBodyError`, and the BullMQ example no
   longer uses `import.meta.main`, which Node.js 22.12 lacks.
 - `package.json` files keep the layout Yarn writes, so `yarn install` in CI no longer leaves a Biome

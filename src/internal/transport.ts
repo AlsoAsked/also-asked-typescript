@@ -283,6 +283,16 @@ export class Transport {
     ) {
       throw new TypeError('terminated', { cause: new Error('the compressed body ended early') });
     }
+    if (response.redirected) {
+      // An injected `fetch` that followed a redirect: the answer came from another host, so it counts as the
+      // redirect it was and never as the API's own response.
+      return new Reply(
+        302,
+        [...headers, ['location', response.url]],
+        new Uint8Array(0),
+        this.#seams.now(),
+      );
+    }
     return new Reply(response.status, headers, body, this.#seams.now());
   }
 }

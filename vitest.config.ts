@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 // The coverage floor of plan section 4.1: COVERAGE_FLOOR (90) percent of lines of the shipped code, with the
 // conformance scenarios included, and COVERAGE_CRITICAL_FLOOR (100) percent of lines of the webhook, retry and
 // error files. CI sets both through the `coverage-floor` block of its workflow. The generated locale constants
-// are data, and `src/index.ts` only re-exports.
+// are data.
 
 /** Reads a percentage from the environment; an empty value is unset, and anything else must be 0 to 100. */
 function percentage(name: string, fallback: number): number {
@@ -31,7 +31,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/locales.ts', 'src/index.ts'],
+      exclude: ['src/locales.ts'],
       reporter: ['text-summary', 'json-summary'],
       reportsDirectory: '.cache/coverage',
       thresholds: {

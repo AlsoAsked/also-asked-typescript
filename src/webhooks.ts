@@ -81,7 +81,8 @@ function firstElement(value: string): string {
 function headerValue(headers: HeaderBag, name: string): string | null {
   if (isHeaderGetter(headers)) {
     const value = headers.get(name);
-    return value === null ? null : firstElement(value);
+    // A `Map` or another getter may answer `undefined`; any non-string counts as absent.
+    return typeof value === 'string' ? firstElement(value) : null;
   }
   const lower = name.toLowerCase();
   for (const [key, value] of Object.entries(headers)) {
@@ -155,7 +156,7 @@ async function verifyBytes(
 }
 
 function isBytes(value: unknown): value is Uint8Array {
-  return ArrayBuffer.isView(value) && !(value instanceof DataView);
+  return value instanceof Uint8Array;
 }
 
 function isRequest(value: unknown): value is WebhookRequest {

@@ -10,6 +10,7 @@ import {
   validateInteger,
   validateSearchId,
   validateTerms,
+  validateWaitTimeout,
 } from './internal/config.ts';
 import {
   ITERATE_SEARCHES_COUNT,
@@ -358,6 +359,7 @@ export class AlsoAskedClient {
     const valid = validateSearchId(searchId);
     const state = new SearchState('', { terms: [], options: {} }, this.#seams.now());
     state.searchId = valid;
+    validateWaitTimeout(options?.waitTimeout);
     const waitBound = new Bound(options?.waitTimeout ?? WAIT_TIMEOUT, () =>
       this.#seams.monotonic(),
     );
@@ -459,6 +461,7 @@ export class AlsoAskedClient {
         : validateIdempotencyKey(options.idempotencyKey);
     const coordinates = validateCoordinates(options.coordinates);
     const { signal, waitTimeout, ...inputs } = options;
+    validateWaitTimeout(waitTimeout);
     const { body, inputs: sent } = searchBody(values, {
       ...inputs,
       ...(coordinates === undefined ? {} : { coordinates }),
