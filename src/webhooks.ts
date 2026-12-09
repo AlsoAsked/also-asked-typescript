@@ -246,7 +246,14 @@ async function readCapped(request: WebhookRequest, maxBodyBytes: number): Promis
  *     }
  *     res.sendStatus(204);
  *   } catch (error) {
- *     res.sendStatus(error instanceof WebhookVerificationError ? 401 : 500);
+ *     if (error instanceof WebhookVerificationError) {
+ *       res.sendStatus(401);
+ *     } else if (error instanceof WebhookMalformedBodyError) {
+ *       console.warn(error.message); // Authentic but unusable: answer 2xx and log it.
+ *       res.sendStatus(204);
+ *     } else {
+ *       throw error;
+ *     }
  *   }
  * });
  * ```
