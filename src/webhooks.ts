@@ -1,5 +1,23 @@
+import { WebhookVerificationReason } from './enums.ts';
+import { ConfigurationError } from './errors/base.ts';
+import {
+  WebhookBodyTooLargeError,
+  WebhookMalformedBodyError,
+  WebhookVerificationError,
+} from './errors/webhook.ts';
+import { invalidArgument } from './internal/config.ts';
+import { decodeWebhook } from './internal/decode.ts';
+import { WEBHOOK_MAX_BODY_BYTES, WEBHOOK_TOLERANCE_SECONDS } from './internal/defaults.ts';
+import { makeError } from './internal/make-error.ts';
+import { webhookClock } from './internal/webhook-clock.ts';
 import type { WebhookEvent } from './models.ts';
-import { rejectNotImplemented } from './stub.ts';
+
+const TIMESTAMP_PATTERN = /^[0-9]{1,12}$/u;
+const DIGITS_ONLY = /^[0-9]+$/u;
+const SIGNATURE_PATTERN = /^[0-9a-fA-F]{96}$/u;
+const HEX_KEY_PATTERN = /^[0-9a-fA-F]{96}$/u;
+const SIGNATURE_HEADER = 'X-AlsoAsked-Signature';
+const TIMESTAMP_HEADER = 'X-AlsoAsked-Timestamp';
 
 /**
  * A web request, as `verifyWebhook` reads it: the platform's `Request` (Node.js, Bun, Deno, Cloudflare Workers,
@@ -40,6 +58,219 @@ export interface WebhookRequest {
       cancel(reason?: unknown): Promise<void>;
     };
   } | null;
+}
+
+type HeaderBag =
+  | Readonly<Record<string, string | readonly string[] | undefined>>
+  | {
+      get(name: string): string | null;
+    };
+
+function isHeaderGetter(headers: HeaderBag): headers is { get(name: string): string | null } {
+  return typeof (headers as { get?: unknown }).get === 'function';
+}
+
+function trimSpaceAndTab(value: string): string {
+  return value.replace(/^[ \t]+|[ \t]+$/gu, '');
+}
+
+function headerValue(headers: HeaderBag, name: string): string | null {
+  if (isHeaderGetter(headers)) {
+    const value = headers.get(name);
+    // A web `Headers` joins repeated values with a comma; neither header can contain one.
+    return value === null ? null : trimSpaceAndTab(value.split(',')[0] ?? '');
+  }
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== lower) {
+      continue;
+    }
+    const first = typeof value === 'string' ? value : value?.[0];
+    return typeof first === 'string' ? trimSpaceAndTab(first) : null;
+  }
+  return null;
+}
+
+function verificationError(
+  reason: WebhookVerificationReason,
+  message: string,
+): WebhookVerificationError {
+  return makeError(WebhookVerificationError, message, { reason });
+}
+
+function checkSigningKey(signingKey: string): void {
+  if (typeof signingKey !== 'string' || signingKey === '' || signingKey.trim() !== signingKey) {
+    throw makeError(
+      ConfigurationError,
+      'The webhook signing key is empty or has leading or trailing whitespace.',
+    );
+  }
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+async function hmacKey(signingKey: string, usage: 'sign' | 'verify'): Promise<CryptoKey> {
+  return await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(signingKey),
+    { name: 'HMAC', hash: 'SHA-384' },
+    false,
+    [usage],
+  );
+}
+
+/** The bytes the signature covers: the body, a dot and the timestamp text. One copy, by design. */
+function signedMessage(body: Uint8Array, timestamp: string): Uint8Array<ArrayBuffer> {
+  const stamp = new TextEncoder().encode(timestamp);
+  const message = new Uint8Array(body.length + 1 + stamp.length);
+  message.set(body, 0);
+  message[body.length] = 0x2e;
+  message.set(stamp, body.length + 1);
+  return message;
+}
+
+/**
+ * Signs a body as AlsoAsked does.
+ *
+ * @param body - The body's bytes.
+ * @param signingKey - The signing key.
+ * @param timestamp - The timestamp text signed with the body.
+ * @returns The signature as lowercase hex.
+ */
+export async function signBody(
+  body: Uint8Array,
+  signingKey: string,
+  timestamp: string,
+): Promise<string> {
+  const key = await hmacKey(signingKey, 'sign');
+  const signature = await crypto.subtle.sign('HMAC', key, signedMessage(body, timestamp));
+  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join(
+    '',
+  );
+}
+
+async function verifyBytes(
+  rawBody: Uint8Array,
+  headers: HeaderBag,
+  signingKey: string,
+): Promise<WebhookEvent> {
+  checkSigningKey(signingKey);
+  const timestamp = headerValue(headers, TIMESTAMP_HEADER);
+  const signature = headerValue(headers, SIGNATURE_HEADER);
+  if (timestamp === null || signature === null) {
+    throw verificationError(
+      WebhookVerificationReason.MISSING_HEADER,
+      'The webhook signature or timestamp header is missing.',
+    );
+  }
+  if (!TIMESTAMP_PATTERN.test(timestamp)) {
+    throw verificationError(
+      WebhookVerificationReason.INVALID_TIMESTAMP,
+      "The webhook timestamp header isn't 1 to 12 ASCII digits.",
+    );
+  }
+  if (!SIGNATURE_PATTERN.test(signature)) {
+    throw verificationError(
+      WebhookVerificationReason.INVALID_SIGNATURE_FORMAT,
+      "The webhook signature header isn't 96 hexadecimal characters.",
+    );
+  }
+  const key = await hmacKey(signingKey, 'verify');
+  const matches = await crypto.subtle.verify(
+    'HMAC',
+    key,
+    hexToBytes(signature),
+    signedMessage(rawBody, timestamp),
+  );
+  if (!matches) {
+    throw verificationError(
+      WebhookVerificationReason.SIGNATURE_MISMATCH,
+      HEX_KEY_PATTERN.test(signingKey)
+        ? "The webhook signature doesn't match the body. The usual cause is a body that was parsed and serialised again: verify the raw request body."
+        : "The webhook signature doesn't match the body, and the signing key doesn't look like a webhook signing key (96 hex characters); this looks like an API key.",
+    );
+  }
+  if (Math.abs(webhookClock.now() - Number(timestamp)) > WEBHOOK_TOLERANCE_SECONDS) {
+    throw verificationError(
+      WebhookVerificationReason.TIMESTAMP_OUTSIDE_TOLERANCE,
+      'The webhook is authentic but its timestamp is more than 300 seconds old or ahead.',
+    );
+  }
+  try {
+    return decodeWebhook(rawBody);
+  } catch (error) {
+    throw makeError(
+      WebhookMalformedBodyError,
+      "The webhook body is authentic but empty, not a JSON object or can't be decoded.",
+      {},
+      error,
+    );
+  }
+}
+
+function isBytes(value: unknown): value is Uint8Array {
+  return ArrayBuffer.isView(value) && !(value instanceof DataView);
+}
+
+function isRequest(value: unknown): value is WebhookRequest {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'headers' in value &&
+    'body' in value &&
+    typeof (value as { headers: unknown }).headers === 'object'
+  );
+}
+
+async function readCapped(request: WebhookRequest, maxBodyBytes: number): Promise<Uint8Array> {
+  const reader = request.body?.getReader();
+  const declared = request.headers.get('Content-Length');
+  const tooLarge = (): Error =>
+    makeError(
+      WebhookBodyTooLargeError,
+      `The webhook body is larger than ${String(maxBodyBytes)} bytes.`,
+      { maxBodyBytes },
+    );
+  if (
+    declared !== null &&
+    DIGITS_ONLY.test(declared.trim()) &&
+    Number(declared.trim()) > maxBodyBytes
+  ) {
+    await reader?.cancel('The body is over the cap.');
+    throw tooLarge();
+  }
+  if (reader === undefined) {
+    return new Uint8Array(0);
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let ended = false;
+  while (!ended) {
+    const { done, value } = await reader.read();
+    if (done || value === undefined) {
+      ended = true;
+    } else {
+      total += value.length;
+      if (total > maxBodyBytes) {
+        await reader.cancel('The body is over the cap.');
+        throw tooLarge();
+      }
+      chunks.push(value);
+    }
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return body;
 }
 
 /**
@@ -102,6 +333,23 @@ export function verifyWebhook(
     readonly maxBodyBytes?: number | undefined;
   },
 ): Promise<WebhookEvent>;
-export async function verifyWebhook(...args: readonly unknown[]): Promise<WebhookEvent> {
-  return await rejectNotImplemented('verifyWebhook', ...args);
+export async function verifyWebhook(
+  first: Uint8Array | WebhookRequest,
+  second: HeaderBag | string,
+  third?: string | { readonly maxBodyBytes?: number | undefined },
+): Promise<WebhookEvent> {
+  if (isBytes(first) && typeof second !== 'string' && typeof third === 'string') {
+    return await verifyBytes(first, second, third);
+  }
+  const candidate: unknown = first;
+  if (isRequest(candidate) && typeof second === 'string') {
+    checkSigningKey(second);
+    const cap = typeof third === 'object' ? third.maxBodyBytes : undefined;
+    const body = await readCapped(candidate, cap ?? WEBHOOK_MAX_BODY_BYTES);
+    return await verifyBytes(body, candidate.headers, second);
+  }
+  throw invalidArgument(
+    'rawBody',
+    'rawBody must be the raw request body as bytes, not a parsed object or a string (Express: express.raw({ type: "application/json" }); Next.js and Workers: pass the request itself).',
+  );
 }

@@ -59,7 +59,10 @@ function isStatic(node: ts.HasModifiers): boolean {
   );
 }
 
-/** Reports a signature's parameters, and the properties of an `options` parameter, as arguments. */
+/**
+ * Reports a signature's parameters, and the properties of an `options` parameter written inline as an object
+ * type, as arguments. A named options type (`ClientOptions`, `SearchOptions`) lists its properties as members.
+ */
 function addArguments(
   owner: readonly string[],
   parameters: ts.NodeArray<ts.ParameterDeclaration>,
@@ -70,7 +73,12 @@ function addArguments(
       if (parameter.name.text === 'options') {
         const type = checker.getNonNullableType(checker.getTypeAtLocation(parameter));
         for (const property of checker.getPropertiesOfType(type)) {
-          entries.push({ owner, symbol: property.getName(), kind: 'option property' });
+          const inline = (property.declarations ?? []).some((declaration) =>
+            ts.isTypeLiteralNode(declaration.parent),
+          );
+          if (inline) {
+            entries.push({ owner, symbol: property.getName(), kind: 'option property' });
+          }
         }
       }
     }

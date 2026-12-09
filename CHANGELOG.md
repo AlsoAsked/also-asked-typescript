@@ -8,6 +8,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- The conformance runner: every scenario of the manifest runs in process on a virtual clock and, on one Node.js
+  leg, through the mock server, with the webhook vectors in the raw and request forms. It writes the results
+  file that `conformance/tools/check_results.py` compares with the manifest.
+- Unit and property tests for the retry policy, `Retry-After`, webhook verification and the secret checks.
+- A skips file with one entry, `wire/compressed-body-short#gzip-no-trailer`: Node's `fetch` doesn't report a gzip
+  stream that ends without its trailer, so the SDK can't see it. The conformance repo should mark that case not
+  applicable to TypeScript before 1.0.0.
+- The client, replacing the stub: construction and `fromEnv()`, the eight methods over the global `fetch` with
+  no dependencies, hand-written decoders, the response-class retry policy with idempotency keys, `performSearch`,
+  `startSearch` and `waitForSearch` with the fixed poll schedule, `iterateSearches`, `verifyWebhook` with its
+  web-request overload capped while it reads, and `signWebhookForTesting` with `sampleWebhookBody`.
 - The conformance repo as a submodule at `conformance/`, with the shared `mise.toml` tools, `.editorconfig` and
   `.gitattributes` blocks, and the shared typos, rumdl and Vale checks in `mise run lint`.
 - A signature-only stub of the v1 public surface: `AlsoAskedClient`, the models, the enum constants, the
@@ -24,6 +35,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- `AlsoAskedClient.environment` is `Environment | null`: it is `null` when a custom `baseUrl` and a key prefix the
+  SDK doesn't know leave the environment unknown.
+- The names check lists the properties of an inline `options` object type only; a named options type lists its
+  properties as members, as the contract's names table does.
 - The conformance submodule is at `contract-v1.1.11`, the contract the Python pilot and PHP settled on.
 - The package version is `1.0.0-beta.1`, the version the release uploads first. The package stays private until
   the owner's first upload.

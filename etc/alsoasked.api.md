@@ -25,7 +25,7 @@ export class AlsoAskedClient {
     deleteSearch(searchId: string, options?: {
         readonly signal?: AbortSignal | undefined;
     }): Promise<ResponseMeta>;
-    get environment(): Environment;
+    get environment(): Environment | null;
     static fromEnv(options?: ClientOptions): AlsoAskedClient;
     getAccount(options?: {
         readonly signal?: AbortSignal | undefined;
