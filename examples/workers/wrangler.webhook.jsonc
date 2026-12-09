@@ -1,0 +1,14 @@
+{
+  // The webhook Worker: `wrangler deploy --config wrangler.webhook.jsonc`.
+  "name": "alsoasked-webhook",
+  "main": "src/webhook.ts",
+  "compatibility_date": "2026-07-01",
+  "vars": {
+    // The environment this Worker accepts events from: `live` or `sandbox`.
+    "ALSOASKED_ENVIRONMENT": "live"
+  },
+  // The signing key is a secret: `wrangler secret put ALSOASKED_WEBHOOK_SIGNING_KEY`.
+  "queues": {
+    "producers": [{ "binding": "SEARCHES", "queue": "alsoasked-searches" }]
+  }
+}

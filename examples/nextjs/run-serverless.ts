@@ -1,5 +1,5 @@
 // Calls the Next.js route handler the way the framework does: with a standard `Request`.
-import { POST } from './nextjs/app/api/searches/route.ts';
+import { POST } from './app/api/searches/route.ts';
 
 const response = await POST(
   new Request('https://example.com/api/searches', {

@@ -1,0 +1,7 @@
+{
+  // The serverless Worker: `wrangler deploy --config wrangler.serverless.jsonc`.
+  "name": "alsoasked-serverless",
+  "main": "src/serverless.ts",
+  "compatibility_date": "2026-07-01"
+  // The API key is a secret: `wrangler secret put ALSOASKED_API_KEY`.
+}

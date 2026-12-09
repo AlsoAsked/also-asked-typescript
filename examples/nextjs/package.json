@@ -1,0 +1,19 @@
+{
+  "name": "alsoasked-example-nextjs",
+  "private": true,
+  "description": "The Next.js App Router examples: a webhook route and a serverless search route. A package of its own, because Next.js and its types must stay out of the other examples.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --project ."
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.2.9",
+    "react-dom": "19.2.9"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "typescript": "7.0.2"
+  }
+}

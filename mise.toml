@@ -77,8 +77,14 @@ description = "Load the packed tarball from a CommonJS Jest 30 project"
 run = "node scripts/subproject.ts tests/jest test"
 
 [tasks.examples]
-description = "Type-check the examples against the packed tarball, then run them against mock sessions"
-run = ["$YARN build", "$YARN pack:tarball", "$YARN examples", "node scripts/run-examples.ts"]
+description = "Type-check the examples against the packed tarball, run them against mock sessions, and deliver mock webhooks to each handler"
+run = [
+  "$YARN build",
+  "$YARN pack:tarball",
+  "$YARN examples",
+  "node scripts/run-examples.ts",
+  "node scripts/run-handlers.ts",
+]
 
 [tasks."package:quickstart"]
 description = "Run the quick start of the packed tarball against a mock session on the current Node"
@@ -101,7 +107,8 @@ depends = ["pack"]
 run = "node tests/package/sandbox-smoke.mjs"
 
 [tasks.memory]
-description = "Decode the generated 1,000-term depth-3 body and print peak memory and time"
+description = "Decode the generated 1,000-term depth-3 body through the packed tarball and print peak memory and time"
+depends = ["pack"]
 run = "node scripts/memory-budget.ts"
 
 [tasks.consumer]

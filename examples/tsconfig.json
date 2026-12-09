@@ -22,14 +22,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": [
-    "core",
-    "jobs",
-    "serverless/run.ts",
-    "serverless/nextjs",
-    "webhooks/express",
-    "webhooks/fastify",
-    "webhooks/hono",
-    "webhooks/nextjs"
-  ]
+  "include": ["core", "jobs", "webhooks/express", "webhooks/fastify", "webhooks/hono"]
 }

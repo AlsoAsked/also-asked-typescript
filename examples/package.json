@@ -4,7 +4,7 @@
   "description": "The SDK's examples (plan section 2.17), a separate project that installs the packed SDK tarball.",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --project . && tsc --project serverless/workers && tsc --project webhooks/workers"
+    "typecheck": "tsc --project ."
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
@@ -15,7 +15,6 @@
     "ioredis": "6.1.1"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261201.1",
     "@types/express": "5.0.6",
     "@types/node": "26.6.11",
     "typescript": "7.0.2"
