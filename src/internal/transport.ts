@@ -1,6 +1,6 @@
 import { APIConnectionError, APITimeoutError } from '../errors/transport.ts';
 import type { ResponseMeta } from '../models.ts';
-import { Call } from './call.ts';
+import { Call, type SearchState } from './call.ts';
 import type { ClientConfig } from './config.ts';
 import { typedBody } from './decode.ts';
 import { REQUEST_TIMEOUT_OTHER } from './defaults.ts';
@@ -39,9 +39,12 @@ export interface Outcome {
 const RETRIED = Symbol('retried');
 
 async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted();
   let onAbort: (() => void) | undefined;
   const aborted = new Promise<never>((_resolve, reject) => {
+    if (signal.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
     onAbort = () => {
       reject(abortReason(signal));
     };
@@ -344,9 +347,6 @@ export class Transport {
       let finished = false;
       while (!finished) {
         const left = call.waitBound?.remaining();
-        if (left !== undefined && left <= 0) {
-          controller.abort(new AttemptTimeout());
-        }
         const limit = Math.max(
           1,
           left === undefined
@@ -432,7 +432,7 @@ export class Transport {
   #deadlineExpired(call: Call, reply: Reply | null): Error {
     const state = call.searchState;
     if (state !== null && (state.ambiguous || call.ambiguous)) {
-      return this.#outcomeUnknown(call, reply, undefined);
+      return this.#outcomeUnknown(call, state, reply, undefined);
     }
     const knownId = call.searchId ?? state?.searchId ?? null;
     if (knownId !== null) {
@@ -472,7 +472,7 @@ export class Transport {
         },
         sent.error,
       );
-      return this.#outcomeUnknown(call, sent.reply, cause);
+      return this.#outcomeUnknown(call, call.searchState, sent.reply, cause);
     }
     const meta = sent.reply === null ? null : metaOf(sent.reply, call.idempotencyKey);
     return makeError(
@@ -491,11 +491,7 @@ export class Transport {
     );
   }
 
-  #outcomeUnknown(call: Call, reply: Reply | null, cause: unknown): Error {
-    const state = call.searchState;
-    if (state === null) {
-      return new Error('outcome-unknown needs search state');
-    }
+  #outcomeUnknown(call: Call, state: SearchState, reply: Reply | null, cause: unknown): Error {
     return outcomeUnknownError(state, {
       attempts: call.attemptNumber,
       identity: call.identity(),

@@ -1,0 +1,138 @@
+# alsoasked
+
+> The TypeScript and JavaScript client for the AlsoAsked API v1.1: search "People also ask" questions, with
+> retries, idempotency keys and webhook verification built in.
+
+Install: `npm install alsoasked`
+
+Import line, exactly: `import { AlsoAskedClient } from 'alsoasked';`
+
+The package is `alsoasked`. We don't publish `also-asked`, `alsoasked-sdk` or `@alsoasked/sdk`; don't install them.
+It runs on Node.js 22.12 or later, Bun, Deno and Cloudflare Workers, on the server only: never put an API key in a
+browser. Set `ALSOASKED_API_KEY` to a sandbox key (`aa-sandbox-…`) from https://alsoasked.com/developer/keys.
+
+### Quick start
+
+<!-- snippet: quickstart -->
+```ts
+import { AlsoAskedClient } from 'alsoasked';
+
+const client = AlsoAskedClient.fromEnv();
+const search = await client.performSearch('how to brew coffee', { language: 'en', region: 'gb' });
+
+for (const query of search.queries) {
+  console.log(query.term);
+  if (!query.isSuccess) {
+    console.log(`  status: ${query.status}`);
+  }
+  for (const result of query.resultsDepthFirst()) {
+    console.log(`  ${result.question}`);
+  }
+}
+console.log(`Credits left: ${search.meta?.credits ?? 'unknown'}`);
+```
+
+`performSearch` waits until the search is complete. To start a search and get the result by webhook, call
+`startSearch`. Durations (`requestTimeout`, `maxRetryWait`, `waitTimeout`) are in milliseconds.
+
+### Safe resend
+
+If `performSearch` raises `SearchOutcomeUnknownError`, the search may exist and be charged. Call `performSearch`
+again with the same terms in the same order, the same options and `idempotencyKey: error.idempotencyKey` before
+`error.retryBefore`. Never call it again without the key.
+
+<!-- snippet: safe_resend -->
+```ts
+import { AlsoAskedClient, SearchOutcomeUnknownError } from 'alsoasked';
+
+const terms = ['When to plant out broad beans?'];
+// Production: leave `maxRetries` at its default; 0 shows the unknown outcome at once.
+const client = AlsoAskedClient.fromEnv({ maxRetries: 0 });
+
+let search;
+try {
+  search = await client.performSearch(terms);
+} catch (error) {
+  if (!(error instanceof SearchOutcomeUnknownError)) {
+    throw error;
+  }
+  console.log('Outcome unknown; resending with the same key');
+  // The same terms in the same order, the same options and the key, before `error.retryBefore`.
+  search = await client.performSearch(error.searchInputs.terms, {
+    ...error.searchInputs.options,
+    idempotencyKey: error.idempotencyKey,
+  });
+}
+console.log(`Search ${search.id}: ${search.status}`);
+```
+
+### Webhook handler
+
+Verify the raw bytes inside the handler, answer 401 to `WebhookVerificationError`, 2xx to
+`WebhookMalformedBodyError`, and ignore an event from the other environment. Queue `event.search.id`, never the
+raw request.
+
+<!-- snippet: webhook_express -->
+```ts
+import process from 'node:process';
+import {
+  AlsoAskedClient,
+  verifyWebhook,
+  WebhookMalformedBodyError,
+  WebhookVerificationError,
+} from 'alsoasked';
+import express from 'express';
+
+const client = AlsoAskedClient.fromEnv();
+const signingKey = process.env['ALSOASKED_WEBHOOK_SIGNING_KEY'] ?? '';
+const ourSearches = new Set<string>(); // IDs of the searches this app started, for v1 bodies.
+const queue: string[] = []; // Stands in for your job queue.
+
+const app = express();
+app.post(
+  '/webhooks/alsoasked',
+  // The raw bytes, not parsed JSON. `raw` takes 100kb by default; depth-3 searches can be far larger.
+  express.raw({ type: 'application/json', limit: '1gb' }),
+  async (request, response) => {
+    try {
+      const event = await verifyWebhook(request.body, request.headers, signingKey);
+      // A v1 body has no environment: accept it only for a search this app made.
+      const ours = event.environment === client.environment;
+      if (ours || (event.environment === null && ourSearches.has(event.search.id))) {
+        queue.push(event.search.id); // Queue the search ID, never the raw request.
+      }
+      response.sendStatus(204);
+    } catch (error) {
+      if (error instanceof WebhookVerificationError) {
+        response.sendStatus(401);
+      } else if (error instanceof WebhookMalformedBodyError) {
+        console.warn(`Unusable webhook body: ${error.message}`);
+        response.sendStatus(204);
+      } else {
+        throw error;
+      }
+    }
+  },
+);
+app.listen(Number(process.env['PORT'] ?? 3000));
+```
+
+### Error classes
+
+All extend `AlsoAskedError`; `isAlsoAskedError(value)` checks for it. Always add a default branch.
+
+- `ConfigurationError`, `InvalidArgumentError`: nothing was sent.
+- `APIError` (`statusCode`, `type`, `requestId`, `rayId`, `retryable`) and its subclasses `AuthenticationError`,
+  `InsufficientPlanError`, `InsufficientCreditsError`, `BadRequestError`, `NotFoundError`, `UnknownEndpointError`,
+  `MethodNotAllowedError`, `ValidationError` (`fieldErrors`), `IdempotencyKeyMismatchError`, `RateLimitError`
+  (`retryAfter`), `ServerError`.
+- `UnexpectedResponseError`, `APIConnectionError`, `APITimeoutError`.
+- `SearchOutcomeUnknownError` (`idempotencyKey`, `retryBefore`), `SearchWaitTimeoutError` (`searchId`),
+  `SearchDeletedError`.
+- `WebhookVerificationError` (`reason`), `WebhookMalformedBodyError`, `WebhookBodyTooLargeError`.
+
+## Docs
+
+- [README](https://github.com/AlsoAsked/also-asked-typescript/blob/main/README.md)
+- [Examples](https://github.com/AlsoAsked/also-asked-typescript/tree/main/examples)
+- [AlsoAsked API docs](https://developers.alsoasked.com/llms.txt)
