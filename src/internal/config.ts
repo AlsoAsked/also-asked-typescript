@@ -143,6 +143,24 @@ function nonNegativeNumber(name: string, value: number | undefined): number | nu
 }
 
 /**
+ * Checks a call's `waitTimeout`, when given.
+ *
+ * @param waitTimeout - The value in milliseconds.
+ * @throws {@link InvalidArgumentError} unless it is a number that is zero or more, and not `NaN`.
+ */
+export function validateWaitTimeout(waitTimeout: number | undefined): void {
+  if (
+    waitTimeout !== undefined &&
+    (typeof waitTimeout !== 'number' || Number.isNaN(waitTimeout) || waitTimeout < 0)
+  ) {
+    throw invalidArgument(
+      'waitTimeout',
+      'waitTimeout must be a number of milliseconds, zero or more.',
+    );
+  }
+}
+
+/**
  * Validates the constructor arguments and resolves the environment and base URL.
  *
  * @param apiKey - The API key.

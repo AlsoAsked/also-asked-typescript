@@ -42,7 +42,7 @@ export function abortReason(signal: AbortSignal): Error {
 async function realSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
   if (signal === undefined) {
     await new Promise<void>((resolve) => {
-      setTimeout(resolve, ms);
+      setTimeout(resolve, Math.min(ms, MAX_TIMER_MS));
     });
     return;
   }
@@ -56,7 +56,7 @@ async function realSleep(ms: number, signal: AbortSignal | undefined): Promise<v
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const elapsed = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, ms);
+    timer = setTimeout(resolve, Math.min(ms, MAX_TIMER_MS));
   });
   try {
     await Promise.race([elapsed, aborted]);
@@ -73,13 +73,16 @@ async function realSleep(ms: number, signal: AbortSignal | undefined): Promise<v
  *
  * @returns Seams backed by `Date`, `performance`, `setTimeout`, `Math.random` and `crypto.randomUUID`.
  */
+/** The longest delay `setTimeout` takes: a larger one fires at once, so a longer wait is clamped to this. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 export function realSeams(): Seams {
   return {
     now: () => Date.now(),
     monotonic: () => performance.now(),
     sleep: realSleep,
     setTimer: (ms, callback) => {
-      const timer = setTimeout(callback, ms);
+      const timer = setTimeout(callback, Math.min(ms, MAX_TIMER_MS));
       return () => {
         clearTimeout(timer);
       };

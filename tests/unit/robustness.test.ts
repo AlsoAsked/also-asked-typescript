@@ -1,15 +1,20 @@
 import { createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import {
   AlsoAskedClient,
   APIConnectionError,
   ConfigurationError,
   InvalidArgumentError,
+  NotFoundError,
+  SearchWaitTimeoutError,
+  ServerError,
   UnexpectedResponseError,
   verifyWebhook,
   WebhookBodyTooLargeError,
   WebhookMalformedBodyError,
+  WebhookVerificationError,
 } from '../../src/index.ts';
 import { Exchange, requestSpec } from '../../src/internal/call.ts';
 import { Reply } from '../../src/internal/reply.ts';
@@ -17,7 +22,7 @@ import { ResponseErrors } from '../../src/internal/response-errors.ts';
 import { decodeOrUnexpected } from '../../src/internal/search-flow.ts';
 import { sampleWebhookBody, signWebhookForTesting } from '../../src/testing.ts';
 import { verifyWebhookAt } from '../../src/webhooks.ts';
-import { scripted } from './support.ts';
+import { RUNNING, scripted } from './support.ts';
 
 const KEY =
   'a4eada62142bd9a915beed71244e83bb7651c34e0d1d29f30c40ed07480134d41b3844904db156b903ec130d1cb0a5cf';
@@ -221,5 +226,102 @@ describe('v1 webhook bodies', () => {
         WebhookMalformedBodyError,
       );
     }
+  });
+});
+
+describe('durations', () => {
+  it('answers a header Map with a verification error and a wide array with an argument error', async () => {
+    const body = sampleWebhookBody();
+    const headers = new Map<string, string>();
+    await expect(verifyWebhook(body, headers as unknown as Headers, KEY)).rejects.toBeInstanceOf(
+      WebhookVerificationError,
+    );
+    await expect(
+      verifyWebhook(new Uint16Array(body) as unknown as Uint8Array, {}, KEY),
+    ).rejects.toBeInstanceOf(InvalidArgumentError);
+  });
+
+  it('keeps the API key out of util.inspect when an injected fetch throws the request', async () => {
+    const key = 'aa-sandbox-secretkey0000000000';
+    const httpClient = (_url: unknown, init?: RequestInit): Promise<Response> =>
+      Promise.reject(
+        Object.assign(new TypeError('fetch failed'), {
+          init,
+          request: new Request('https://x.example', init),
+        }),
+      );
+    const client = new AlsoAskedClient(key, { httpClient, maxRetries: 0 });
+    const error = await client.getAccount().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(APIConnectionError);
+    expect(inspect(error, { depth: 10, showHidden: true })).not.toContain(key);
+  });
+
+  it('treats an answer from an injected fetch that followed a redirect as a redirect', async () => {
+    const httpClient = (): Promise<Response> => {
+      const response = Response.json({ id: 'x', credits: 1 });
+      Object.defineProperty(response, 'redirected', { value: true });
+      Object.defineProperty(response, 'url', { value: 'https://other.example/account' });
+      return Promise.resolve(response);
+    };
+    const client = new AlsoAskedClient('aa-sandbox-redir0000000000000', { httpClient });
+    await expect(client.getAccount()).rejects.toMatchObject({
+      constructor: UnexpectedResponseError,
+      location: 'https://other.example/account',
+    });
+  });
+
+  it('refuses a waitTimeout that is NaN or negative before sending anything', async () => {
+    for (const waitTimeout of [Number.NaN, -5]) {
+      const { client, requests } = scripted([{ body: RUNNING }]);
+      await expect(client.performSearch('a', { waitTimeout })).rejects.toBeInstanceOf(
+        InvalidArgumentError,
+      );
+      await expect(client.waitForSearch('abc', { waitTimeout })).rejects.toBeInstanceOf(
+        InvalidArgumentError,
+      );
+      expect(requests).toHaveLength(0);
+    }
+  });
+
+  it('keeps a requestTimeout above the timer limit from firing at once', async () => {
+    const server = createServer((_request, response) => {
+      response
+        .setHeader('content-type', 'application/json')
+        .end(JSON.stringify({ id: 'x', credits: 1 }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const client = new AlsoAskedClient('aa-sandbox-big00000000000000', {
+        baseUrl: `http://127.0.0.1:${String(port)}/v1.1`,
+        requestTimeout: 2 ** 31,
+        maxRetries: 0,
+      });
+      expect((await client.getAccount()).credits).toBe(1);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe('a poll after a lost POST', () => {
+  const lost = { fault: 'reset' as const };
+  const started = { status: 200, body: RUNNING };
+
+  it('reports the poll’s own error, not an unknown POST outcome', async () => {
+    const gone = { status: 404, body: { status: 'not_found', message: 'gone' } };
+    const notFound = scripted([lost, started, gone], { maxRetries: 2 });
+    await expect(notFound.client.performSearch(['a', 'b'])).rejects.toBeInstanceOf(NotFoundError);
+    const broken = { status: 500, body: { status: 'internal_server', message: 'x' } };
+    const down = scripted([lost, started, broken], { maxRetries: 2 });
+    await expect(down.client.performSearch(['a', 'b'])).rejects.toBeInstanceOf(ServerError);
+  });
+
+  it('ends a wait on the known search with SearchWaitTimeoutError', async () => {
+    const slow = { status: 429, body: 'slow', headers: { 'retry-after': '900' } };
+    const { client } = scripted([lost, started, slow]);
+    await expect(client.performSearch(['a', 'b'], { waitTimeout: 60_000 })).rejects.toBeInstanceOf(
+      SearchWaitTimeoutError,
+    );
   });
 });

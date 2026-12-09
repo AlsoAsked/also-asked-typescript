@@ -14,6 +14,26 @@ export type ErrorFields<E extends AlsoAskedError> = {
   -readonly [K in Exclude<keyof E, keyof Error>]?: E[K] | undefined;
 };
 
+/**
+ * Copies a transport failure down to its name, message, `code` and own cause, so the error an injected `fetch`
+ * threw can't carry the request (and with it the API key) into `util.inspect` of the error that wraps it.
+ */
+function scrubbed(error: unknown, depth = 0): unknown {
+  if (!(error instanceof Error)) {
+    return error === undefined || error === null ? error : new Error(String(error));
+  }
+  const copy = new Error(error.message, {
+    ...(depth < 4 && error.cause !== undefined ? { cause: scrubbed(error.cause, depth + 1) } : {}),
+  });
+  copy.name = error.name;
+  copy.stack = error.stack;
+  const { code } = error as { code?: unknown };
+  if (typeof code === 'string') {
+    Object.defineProperty(copy, 'code', { value: code, enumerable: true });
+  }
+  return copy;
+}
+
 function frozen(value: readonly unknown[]): readonly unknown[] {
   return Object.freeze([...value]);
 }
@@ -53,6 +73,9 @@ export function makeError<E extends AlsoAskedError>(
   fields: ErrorFields<E> = {},
   cause?: unknown,
 ): E {
-  const error = cause === undefined ? new errorClass(message) : new errorClass(message, { cause });
+  const error =
+    cause === undefined
+      ? new errorClass(message)
+      : new errorClass(message, { cause: scrubbed(cause) });
   return setFields(error, fields);
 }
