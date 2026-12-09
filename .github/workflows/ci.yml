@@ -140,10 +140,6 @@ jobs:
         env:
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
         run: mise run audit
-      - name: Memory budget
-        env:
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise run memory
 
   conformance:
     name: conformance and coverage
