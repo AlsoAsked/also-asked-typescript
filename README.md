@@ -422,9 +422,9 @@ timeouts and 5xx retries still take up to about 2.5 minutes per call under the d
 
 A 1,000-term search is about 67 MB at depth 2 and about 250 MB at depth 3. Decoding the generated 1,000-term
 depth-3 body (4.5 MB of JSON) takes about 0.06 seconds and about 54 MiB through the client on Node.js 24; plan for
-about twelve times the body's size, and raise `--max-old-space-size` if a body of hundreds of megabytes doesn't fit the default heap
-(`mise run memory` records the figure). A response has no cap; the webhook request form reads at most
-`maxBodyBytes`. Large bodies don't fit a Worker: use `notifyWebhooks: false` and poll with `waitForSearch`, as the
+about twelve times the body's size, and raise `--max-old-space-size` if a body of hundreds of megabytes doesn't
+fit the default heap (`mise run memory` records the figure). A response has no cap; the webhook request form reads
+at most `maxBodyBytes`. Large bodies don't fit a Worker: use `notifyWebhooks: false` and poll with `waitForSearch`, as the
 bulk example does.
 
 ## Blocking times

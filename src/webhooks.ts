@@ -239,8 +239,15 @@ async function readCapped(request: WebhookRequest, maxBodyBytes: number): Promis
  * @example
  * ```ts
  * app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
- *   const event = await verifyWebhook(req.body, req.headers, process.env.ALSOASKED_WEBHOOK_SIGNING_KEY ?? '');
- *   res.sendStatus(204);
+ *   try {
+ *     const event = await verifyWebhook(req.body, req.headers, process.env['ALSOASKED_WEBHOOK_SIGNING_KEY'] ?? '');
+ *     if (event.environment === client.environment) {
+ *       console.log(`Queue ${event.search.id}`); // Queue the search ID, never the raw request.
+ *     }
+ *     res.sendStatus(204);
+ *   } catch (error) {
+ *     res.sendStatus(error instanceof WebhookVerificationError ? 401 : 500);
+ *   }
  * });
  * ```
  *
@@ -279,8 +286,16 @@ export function verifyWebhook(
  * @example
  * ```ts
  * export async function POST(request: Request): Promise<Response> {
- *   const event = await verifyWebhook(request, process.env.ALSOASKED_WEBHOOK_SIGNING_KEY ?? '');
- *   return new Response(null, { status: event.environment === 'live' ? 204 : 202 });
+ *   try {
+ *     const event = await verifyWebhook(request, process.env['ALSOASKED_WEBHOOK_SIGNING_KEY'] ?? '');
+ *     console.log(`Queue ${event.search.id}`); // Queue the search ID, never the raw request.
+ *     return new Response(null, { status: 204 });
+ *   } catch (error) {
+ *     if (error instanceof WebhookVerificationError) {
+ *       return new Response(null, { status: 401 });
+ *     }
+ *     throw error;
+ *   }
  * }
  * ```
  *
