@@ -281,7 +281,7 @@ export class AlsoAskedClient {
    * ```ts
    * const search = await client.performSearch('how to brew coffee', { language: 'en', region: 'gb' });
    * for (const query of search.queries) {
-   *   console.log(query.term, query.resultsDepthFirst().length);
+   *   console.log(query.term, [...query.resultsDepthFirst()].length);
    * }
    * ```
    */

@@ -5,8 +5,22 @@ import { defineConfig } from 'vitest/config';
 // conformance scenarios included, and COVERAGE_CRITICAL_FLOOR (100) percent of lines of the webhook, retry and
 // error files. CI sets both through the `coverage-floor` block of its workflow. The generated locale constants
 // are data, and `src/index.ts` only re-exports.
-const floor = Number(env.COVERAGE_FLOOR ?? 90);
-const critical = { lines: Number(env.COVERAGE_CRITICAL_FLOOR ?? 100) };
+
+/** Reads a percentage from the environment; an empty value is unset, and anything else must be 0 to 100. */
+function percentage(name: string, fallback: number): number {
+  const text = env[name];
+  if (text === undefined || text === '') {
+    return fallback;
+  }
+  const value = Number(text);
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    throw new Error(`${name} must be a number from 0 to 100, not ${JSON.stringify(text)}`);
+  }
+  return value;
+}
+
+const floor = percentage('COVERAGE_FLOOR', 90);
+const critical = { lines: percentage('COVERAGE_CRITICAL_FLOOR', 100) };
 
 export default defineConfig({
   test: {

@@ -44,7 +44,7 @@ To run one by hand, set `ALSOASKED_API_KEY` to a sandbox key and run `node core/
 | [jobs/bullmq/job.ts](jobs/bullmq/job.ts) | A BullMQ job that keeps the idempotency key with the job |
 | [nextjs/run-serverless.ts](nextjs/run-serverless.ts) | Calls the serverless route below the way Next.js does, with a `Request` |
 | [nextjs/app/api/searches/route.ts](nextjs/app/api/searches/route.ts) | The same, as a Next.js route |
-| [workers/src/serverless.ts](workers/src/serverless.ts) | The same, as a Cloudflare Worker |
+| [workers/src/serverless.ts](workers/src/serverless.ts) | The same, as a Cloudflare Worker, with [wrangler.serverless.jsonc](workers/wrangler.serverless.jsonc) |
 | [core/bulk-search.ts](core/bulk-search.ts) | About 1,000 terms in batches, paced by `meta.rateLimit` |
 | [core/testing.ts](core/testing.ts) | Your own code tested with an injected `fetch` and a signed webhook |
 

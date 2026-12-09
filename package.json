@@ -56,7 +56,7 @@
     "build": "tsdown",
     "api": "api-extractor run && api-extractor run --config api-extractor.testing.json",
     "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.testing.json",
-    "lint": "biome ci --error-on-warnings . && oxlint --type-aware --deny-warnings --report-unused-disable-directives && tsc --noEmit --project tsconfig.json && tsc --noEmit --project scripts && knip",
+    "lint": "biome ci --error-on-warnings . && oxlint --type-aware --deny-warnings --report-unused-disable-directives && tsc --noEmit --project tsconfig.json && tsc --noEmit --project scripts && knip && node scripts/check-examples-index.ts && node scripts/check-doc-examples.ts",
     "format": "biome check --write .",
     "locales": "node scripts/generate-locales.ts",
     "locales:check": "node scripts/generate-locales.ts --check",

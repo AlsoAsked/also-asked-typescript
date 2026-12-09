@@ -14,7 +14,8 @@ All notable changes to this project are documented in this file. The format is b
   other-environment and large webhook to the Express, Fastify, Hono, Next.js and Workers handlers. CI runs it with
   the examples, and the release verify job runs the Express handler. It also checks that each handler queued
   the valid and the large event and ignored the one from the other environment.
-- An index of every example in `examples/README.md`.
+- An index of every example in `examples/README.md`, and `yarn lint` checks that every example file is in it and
+  that each `@example` block of the doc comments type-checks.
 - The full CI of plan section 4.1: `lint`, `check`, `conformance and coverage` (every scenario in process and
   through the mock server, the results check, the examples and the coverage floors of 90 % overall and 100 % for
   the webhook, retry and error files), `package` on Node.js 22.12.0, 24 and 26 (unit tests, in-process scenarios,
@@ -100,9 +101,9 @@ All notable changes to this project are documented in this file. The format is b
   does through `Headers`. `maxBodyBytes` must be a non-negative integer, so `NaN` no longer turns the cap off, and
   a parsed Express request gets the `express.raw()` hint instead of a `TypeError`.
 - Error messages name the endpoint without its query string, and the delete confirmation encodes its search ID.
-- The README says again that the SDK is for server-side use without claiming the API refuses browsers, `llms.txt`
-  says to check `APITimeoutError` before `APIConnectionError`, the `waitForSearch` doc describes the real poll
-  schedule, and `sampleWebhookBody()` says its event is from `live`.
+- `llms.txt` says to check `APITimeoutError` before `APIConnectionError`, the `waitForSearch` doc describes the
+  real poll schedule, and `sampleWebhookBody()` says its event is from `live`.
 - The Workers `User-Agent` token is `workers/unknown` also under `nodejs_compat`.
 - The conformance runner checks the requests of a cancel scenario, accepts only the aborted signal's own reason
   as the cancel, and runs the raw webhook vectors with repeated headers as lists and as Node joins them.
+- The coverage variables must be a number from 0 to 100; an empty or invalid value no longer turns the gate off.
