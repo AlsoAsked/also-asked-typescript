@@ -1,6 +1,6 @@
 {
   "name": "alsoasked",
-  "version": "0.0.0",
+  "version": "1.0.0-beta.1",
   "private": true,
   "description": "Package `alsoasked`, import `alsoasked`. The TypeScript and JavaScript client for the AlsoAsked API (pre-release; names may change before 1.0.0).",
   "keywords": [
@@ -66,7 +66,10 @@
     "examples": "node scripts/subproject.ts examples typecheck",
     "consumer": "node scripts/subproject.ts tests/consumer && node scripts/consumer.ts",
     "test:package": "node scripts/subproject.ts tests/package && node tests/package/brand.mjs && node tests/package/brand.cjs",
-    "check": "yarn locales:check && yarn lint && yarn build && yarn api && yarn package && yarn size && yarn examples",
+    "check": "yarn locales:check && yarn lint && yarn build && yarn api && yarn package && yarn size && yarn examples && yarn test",
+    "test": "vitest run tests/unit",
+    "conformance": "vitest run tests/conformance",
+    "coverage": "vitest run --coverage",
     "size": "size-limit"
   },
   "devDependencies": {
@@ -75,6 +78,8 @@
     "@microsoft/api-extractor": "7.60.2",
     "@size-limit/preset-small-lib": "14.3.0",
     "@types/node": "24.19.4",
+    "@vitest/coverage-v8": "5.1.2",
+    "fast-check": "4.11.0",
     "knip": "6.49.0",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2009",
@@ -82,6 +87,8 @@
     "size-limit": "14.3.0",
     "tsdown": "0.23.7",
     "typescript": "7.0.2",
-    "typescript6": "npm:typescript@6.0.3"
+    "typescript6": "npm:typescript@6.0.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
   }
 }

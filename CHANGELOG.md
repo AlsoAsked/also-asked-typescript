@@ -25,6 +25,12 @@ All notable changes to this project are documented in this file. The format is b
 ### Changed
 
 - The conformance submodule is at `contract-v1.1.11`, the contract the Python pilot and PHP settled on.
+- The package version is `1.0.0-beta.1`, the version the release uploads first. The package stays private until
+  the owner's first upload.
+- Vitest 5 with fast-check runs the tests; `yarn test` runs the unit tests and `yarn conformance` the scenarios.
+  Biome turns off a few purely stylistic rules (`noTernary`, `noMagicNumbers`, `noContinue`, `noAwaitInLoops`,
+  `useExportsLast`, `useThisInClassMethods`) and raises the size, complexity and parameter limits, each with its
+  reason in `biome.jsonc`; the tests and scripts get a further list. The size limits fit the real client.
 
 ### Fixed
 

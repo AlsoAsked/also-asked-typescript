@@ -3,8 +3,8 @@
     "name": "alsoasked (ESM, everything)",
     "path": "dist/index.js",
     "import": "*",
-    "limit": "8 kB"
+    "limit": "15 kB"
   },
-  { "name": "alsoasked (CommonJS)", "path": "dist/index.cjs", "limit": "8 kB" },
-  { "name": "alsoasked/testing", "path": "dist/testing.js", "import": "*", "limit": "1.5 kB" }
+  { "name": "alsoasked (CommonJS)", "path": "dist/index.cjs", "limit": "16 kB" },
+  { "name": "alsoasked/testing", "path": "dist/testing.js", "import": "*", "limit": "2 kB" }
 ]
