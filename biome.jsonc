@@ -112,12 +112,66 @@
               "options": { "style": "method" }
             },
             // One class per file would split the error hierarchy (plan section 2.5) over 24 files.
-            "noExcessiveClassesPerFile": "off"
+            "noExcessiveClassesPerFile": "off",
+            // The generated locale file has its own override; client.ts is mostly TSDoc, which the user-facing
+            // API reference is built from.
+            "noExcessiveLinesPerFile": { "level": "error", "options": { "maxLines": 600 } },
+            // Private helpers of a class that use no instance state are still grouped with it.
+            "useThisInClassMethods": "off",
+            // A ternary is the plain way to pick one of two values; the rule would turn each into an if-else
+            // over mutable variables, which `prefer-const` style code avoids.
+            "noTernary": "off",
+            "noNestedTernary": "off",
+            // HTTP status codes (200, 429, 526) and millisecond limits are the domain's own numbers, named by
+            // their context; a constant for each would hide them.
+            "noMagicNumbers": "off",
+            // A guard clause with `continue` reads better than nesting the loop body.
+            "noContinue": "off",
+            // Retries, polls and body reads are sequential by design; each step depends on the one before.
+            // The rule is performance advice, in `performance`.
+            // Public declarations come before the private helpers they use; exports-last would invert that.
+            "useExportsLast": "off"
+          },
+          "performance": {
+            "noAwaitInLoops": "off"
           },
           "complexity": {
             // Conflicts with tsc's noPropertyAccessFromIndexSignature, which requires obj['key'] there.
-            "useLiteralKeys": "off"
+            "useLiteralKeys": "off",
+            // The retry loop and the response classifier branch once per row of plan sections 2.5 and 2.6.
+            "noExcessiveCognitiveComplexity": {
+              "level": "error",
+              "options": { "maxAllowedComplexity": 30 }
+            },
+            "useMaxParams": { "level": "error", "options": { "max": 6 } }
           }
+        }
+      }
+    },
+    {
+      // The tests and scripts walk untyped scenario JSON; their size and shape are the corpus's, and they aren't
+      // shipped.
+      "includes": ["tests/**", "scripts/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "useNamingConvention": "off",
+            "noExcessiveLinesPerFile": "off",
+            "useDestructuring": "off",
+            "useNamedCaptureGroup": "off",
+            "useConsistentMethodSignatures": "off",
+            "noIncrementDecrement": "off",
+            "useReadonlyClassProperties": "off"
+          },
+          "suspicious": { "noConditionalExpect": "off", "noShadow": "off", "useAwait": "off" },
+          "performance": { "noNamespaceImport": "off", "useTopLevelRegex": "off" },
+          "complexity": {
+            "useMaxParams": "off",
+            "noExcessiveCognitiveComplexity": "off",
+            "noExcessiveLinesPerFunction": "off",
+            "noVoid": "off"
+          },
+          "security": { "noSecrets": "off" }
         }
       }
     },
