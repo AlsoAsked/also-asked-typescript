@@ -11,10 +11,15 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 # END template: top
-# The stub step (plan section 6 step 3): lint, the Yarn check set with the names check and the examples, the
-# consumer type-checks, and the brand check of the packed tarball on each Node leg. The build runs once, on the
-# pinned Node 24 from .nvmrc; the other legs only load the packed tarball (plan section 3). Unit tests, the
-# conformance scenarios and the runtimes job (Bun, Deno, Workers) join with the SDK's real bodies.
+# BEGIN template: coverage-floor
+env:
+  COVERAGE_FLOOR: "90"
+  COVERAGE_CRITICAL_FLOOR: "100"
+# END template: coverage-floor
+# The jobs of plan section 4.1. `check` runs every check the repo has (mise run check): lint, build, API report,
+# package, size, names, consumer type-checks, examples, the in-process and socket conformance passes with the
+# results check, and the coverage floor. `package` builds once on the Node of .nvmrc, then repeats the unit tests,
+# the in-process scenarios, the brand check, the CommonJS check, the Jest project and the quick start on each Node.
 jobs:
   lint:
     name: lint
@@ -30,7 +35,6 @@ jobs:
           persist-credentials: false
           submodules: true
       # END template: checkout
-      # The conformance repo's tools run on its Python floor.
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -120,12 +124,90 @@ jobs:
         env:
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
         run: mise run install
-      # yarn check (lint, build, API report, package dry run, size, names, examples), the brand check and the
-      # consumer type-checks.
-      - name: Check
+      - name: Yarn check set
         env:
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise run check
+        run: node .yarn/releases/yarn-4.19.0.cjs check
+      - name: Consumer type-checks
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run consumer
+      - name: Names check
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run names
+      - name: Dependency audit
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run audit
+      - name: Memory budget
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run memory
+
+  conformance:
+    name: conformance and coverage
+    # BEGIN template: runner
+    runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
+    timeout-minutes: 15
+    # END template: runner
+    steps:
+      # BEGIN template: checkout
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      # END template: checkout
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.11.18
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # BEGIN template: install-mise
+      - name: Install mise
+        env:
+          MISE_VERSION: v2026.11.14
+          MISE_SHA256: 6fa596291e9758106f761fea4f8e7fac6c3e7ff4714d5c0b9a76e16068db14f6
+        run: |
+          bin="$RUNNER_TEMP/mise-bin"
+          mkdir -p "$bin"
+          curl -fsSL --proto '=https' -m 120 -o "$bin/mise" \
+            "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-x64"
+          echo "${MISE_SHA256}  $bin/mise" | sha256sum -c -
+          chmod 0755 "$bin/mise"
+          echo "$bin" >> "$GITHUB_PATH"
+      # END template: install-mise
+      # BEGIN template: install-tools
+      - name: Install tools
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MISE_LOCKED_VERIFY_PROVENANCE: "true"
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise install --locked
+      # END template: install-tools
+      - name: Install JavaScript tools
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run install
+      - name: Examples
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run examples
+      - name: Conformance scenarios, in process and through the mock server
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+          ALSOASKED_PASSES: in-process,socket
+          ALSOASKED_SOCKET_PASS: '1'
+        run: mise run conformance
+      - name: Coverage floors
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run coverage
 
   package:
     name: package (Node ${{ matrix.node }})
@@ -140,6 +222,9 @@ jobs:
           - 22.12.0
           - 24.22.3
           - 26.13.1
+    # Node 22.12 runs the repo's TypeScript scripts only with this flag; later Nodes accept it as a no-op.
+    env:
+      NODE_OPTIONS: --experimental-strip-types
     steps:
       # BEGIN template: checkout
       - name: Check out
@@ -148,6 +233,10 @@ jobs:
           persist-credentials: false
           submodules: true
       # END template: checkout
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.11.18
       - name: Set up Node.js for the build
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -192,6 +281,156 @@ jobs:
         env:
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
         run: mise run test-tarball
+      - name: Unit tests and in-process scenarios
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: node .yarn/releases/yarn-4.19.0.cjs vitest run
+      - name: Conformance results
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: node scripts/check-results.ts
+      - name: Jest project
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run jest
+      - name: Quick start from the packed tarball
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run package:quickstart
+
+  runtimes:
+    name: runtimes
+    # BEGIN template: runner
+    runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
+    timeout-minutes: 15
+    # END template: runner
+    steps:
+      # BEGIN template: checkout
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      # END template: checkout
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.11.18
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # BEGIN template: install-mise
+      - name: Install mise
+        env:
+          MISE_VERSION: v2026.11.14
+          MISE_SHA256: 6fa596291e9758106f761fea4f8e7fac6c3e7ff4714d5c0b9a76e16068db14f6
+        run: |
+          bin="$RUNNER_TEMP/mise-bin"
+          mkdir -p "$bin"
+          curl -fsSL --proto '=https' -m 120 -o "$bin/mise" \
+            "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-x64"
+          echo "${MISE_SHA256}  $bin/mise" | sha256sum -c -
+          chmod 0755 "$bin/mise"
+          echo "$bin" >> "$GITHUB_PATH"
+      # END template: install-mise
+      # BEGIN template: install-tools
+      - name: Install tools
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MISE_LOCKED_VERIFY_PROVENANCE: "true"
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise install --locked
+      # END template: install-tools
+      - name: Install JavaScript tools
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run install
+      - name: Build and pack
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run pack
+      - name: Install Bun and Deno
+        env:
+          BUN_VERSION: 1.4.5
+          BUN_SHA256: 94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
+          DENO_VERSION: 2.9.8
+          DENO_SHA256: e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609
+        run: |
+          bin="$RUNNER_TEMP/runtime-bin"
+          mkdir -p "$bin"
+          curl -fsSL --proto '=https' -m 120 -o "$RUNNER_TEMP/bun.zip" \
+            "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-x64.zip"
+          echo "${BUN_SHA256}  $RUNNER_TEMP/bun.zip" | sha256sum -c -
+          curl -fsSL --proto '=https' -m 120 -o "$RUNNER_TEMP/deno.zip" \
+            "https://github.com/denoland/deno/releases/download/v${DENO_VERSION}/deno-x86_64-unknown-linux-gnu.zip"
+          echo "${DENO_SHA256}  $RUNNER_TEMP/deno.zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/bun.zip" 'bun-linux-x64/bun' -d "$bin"
+          unzip -q -j "$RUNNER_TEMP/deno.zip" deno -d "$bin"
+          chmod 0755 "$bin/bun" "$bin/deno"
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Run on Node.js, Bun, Deno and Workers
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run runtimes
+
+  smoke:
+    name: sandbox smoke
+    # BEGIN template: runner
+    runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
+    timeout-minutes: 15
+    # END template: runner
+    if: ${{ github.event_name == 'push' }}
+    environment: sandbox
+    steps:
+      # BEGIN template: checkout
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      # END template: checkout
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.11.18
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # BEGIN template: install-mise
+      - name: Install mise
+        env:
+          MISE_VERSION: v2026.11.14
+          MISE_SHA256: 6fa596291e9758106f761fea4f8e7fac6c3e7ff4714d5c0b9a76e16068db14f6
+        run: |
+          bin="$RUNNER_TEMP/mise-bin"
+          mkdir -p "$bin"
+          curl -fsSL --proto '=https' -m 120 -o "$bin/mise" \
+            "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-x64"
+          echo "${MISE_SHA256}  $bin/mise" | sha256sum -c -
+          chmod 0755 "$bin/mise"
+          echo "$bin" >> "$GITHUB_PATH"
+      # END template: install-mise
+      # BEGIN template: install-tools
+      - name: Install tools
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MISE_LOCKED_VERIFY_PROVENANCE: "true"
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise install --locked
+      # END template: install-tools
+      - name: Install JavaScript tools
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run install
+      - name: Sandbox smoke
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+          ALSOASKED_API_KEY: ${{ secrets.ALSOASKED_API_KEY }}
+        run: mise run smoke
 
   # BEGIN template: ci-passed
   ci-passed:
@@ -212,4 +451,7 @@ jobs:
     needs:
       - lint
       - check
+      - conformance
       - package
+      - runtimes
+      - smoke

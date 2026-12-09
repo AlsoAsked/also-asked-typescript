@@ -217,6 +217,29 @@
       // handle_errors shows one branch per error class (plan section 2.17), which is the point of the example.
       "includes": ["examples/core/handle-errors.ts"],
       "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": "off" } } }
+    },
+    {
+      // The examples use the API's wire shapes (snake_case fixtures), a sample webhook key, and a BullMQ
+      // re-export; the retry examples assign a `let` once inside the loop, which the snippet shows plainly.
+      "includes": ["examples/**"],
+      "linter": {
+        "rules": {
+          "security": { "noSecrets": "off" },
+          "style": { "useNamingConvention": "off", "noExportedImports": "off" },
+          "suspicious": { "noImplicitAnyLet": "off", "noEvolvingTypes": "off" }
+        }
+      }
+    },
+    {
+      // Plain scripts run top to bottom with node:assert, not inside a test runner; the Jest project uses
+      // Jest's globals and constructs objects to see them throw.
+      "includes": ["tests/package/**", "tests/runtimes/**", "tests/jest/**"],
+      "linter": { "rules": { "suspicious": { "noMisplacedAssertion": "off" } } }
+    },
+    {
+      "includes": ["tests/jest/**"],
+      "javascript": { "globals": ["describe", "it", "expect"] },
+      "linter": { "rules": { "correctness": { "noUnusedInstantiation": "off" } } }
     }
   ]
 }

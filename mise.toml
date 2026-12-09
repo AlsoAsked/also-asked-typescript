@@ -40,7 +40,7 @@ run = [
   "python3 conformance/tools/sync_shared.py --check .",
   "python3 conformance/ci/release/check_template.py .",
   "python3 conformance/tools/readme_check.py README.md --language typescript --pre-release",
-  "python3 conformance/tools/snippets.py check --language typescript --target README.md --no-coverage",
+  "python3 conformance/tools/snippets.py check --language typescript --target README.md",
 ]
 
 [tasks.lint]
@@ -61,19 +61,69 @@ description = "Load the packed tarball's ESM and CommonJS copies in one process 
 run = ["node tests/package/brand.mjs", "node tests/package/brand.cjs"]
 
 [tasks.test]
-description = "The brand check of a fresh build"
+description = "The unit and property tests"
+run = "$YARN test"
+
+[tasks.conformance]
+description = "Run the conformance scenarios (ALSOASKED_PASSES picks the passes) and check the results file against the manifest"
+run = ["$YARN conformance", "node scripts/check-results.ts ${ALSOASKED_SOCKET_PASS:+--socket-pass}"]
+
+[tasks.coverage]
+description = "The coverage floor: 90 % of lines overall, 100 % of the webhook, retry and error files, scenarios included"
+run = "$YARN coverage"
+
+[tasks.jest]
+description = "Load the packed tarball from a CommonJS Jest 30 project"
+run = "node scripts/subproject.ts tests/jest test"
+
+[tasks.examples]
+description = "Type-check the examples against the packed tarball, then run them against mock sessions"
+run = ["$YARN build", "$YARN pack:tarball", "$YARN examples", "node scripts/run-examples.ts"]
+
+[tasks."package:quickstart"]
+description = "Run the quick start of the packed tarball against a mock session on the current Node"
+run = "node scripts/run-examples.ts --package"
+
+[tasks.audit]
+description = "The dependency audit: the package has no dependencies, so this covers what it ships"
+run = "$YARN npm audit --environment production"
+
+[tasks.runtimes]
+description = "Run the packed tarball on Node.js, Bun, Deno and Cloudflare Workers (workerd through Miniflare); Bun and Deno must be on PATH"
+run = [
+  "node scripts/subproject.ts tests/runtimes",
+  "node tests/runtimes/smoke.mjs && bun tests/runtimes/smoke.mjs && deno run tests/runtimes/smoke.mjs && node tests/runtimes/workers.mjs",
+]
+
+[tasks.smoke]
+description = "The sandbox smoke suite (plan section 4.6) from the packed tarball; skips without ALSOASKED_API_KEY (pass --release to fail instead)"
 depends = ["pack"]
-run = "mise run test-tarball"
+run = "node tests/package/sandbox-smoke.mjs"
+
+[tasks.memory]
+description = "Decode the generated 1,000-term depth-3 body and print peak memory and time"
+run = "node scripts/memory-budget.ts"
 
 [tasks.consumer]
 description = "Type-check the packed tarball on TypeScript 5.0 to 7.0 under nodenext, bundler and each runtime's types"
 run = ["$YARN build", "$YARN pack:tarball", "$YARN consumer"]
 
 [tasks.check]
-description = "Run every check CI runs on a push: yarn check, the brand check, the consumer type-checks, the names check"
+description = "Run every check CI runs on a push: yarn check, the packaging tests, the consumer type-checks, the names check, the examples, the conformance scenarios and the coverage floor"
 depends = ["lint-shared"]
-# The names check runs last because it reads the build that `yarn check` makes.
-run = ["$YARN check", "$YARN test:package", "$YARN consumer", "$YARN names"]
+# The names check runs last of the Yarn steps because it reads the build that `yarn check` makes.
+run = [
+  "$YARN check",
+  "$YARN test:package",
+  "mise run jest",
+  "$YARN consumer",
+  "$YARN names",
+  "mise run examples",
+  "mise run package:quickstart",
+  "mise run audit",
+  "ALSOASKED_PASSES=in-process,socket ALSOASKED_SOCKET_PASS=1 mise run conformance",
+  "mise run coverage",
+]
 
 [tasks.sync-shared]
 description = "Copy the shared blocks of mise.toml, .editorconfig and .gitattributes into this repo"

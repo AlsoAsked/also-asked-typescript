@@ -2,5 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["scripts/*.ts", "tests/unit/*.test.ts", "tests/conformance/*.test.ts"],
   "project": ["src/**/*.ts", "scripts/**/*.ts", "tests/unit/**/*.ts", "tests/conformance/**/*.ts"],
+  "ignore": ["tests/runtimes/**"],
   "treatConfigHintsAsErrors": true
 }
