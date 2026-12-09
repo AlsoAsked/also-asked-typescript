@@ -92,8 +92,9 @@ All notable changes to this project are documented in this file. The format is b
 - The conformance submodule moved to 234d219, the commit the contract-v1.0.0 tag names.
 - A key or `userAgentSuffix` with a character `fetch` can't put in a header is a `ConfigurationError` at
   construction, not a lost connection that ends in `SearchOutcomeUnknownError`.
-- A complete compressed 2xx body that isn't JSON is an `UnexpectedResponseError`, and is no longer retried as a
-  cut-off transfer. A decoder bug is rethrown instead of being reported as the server's fault.
+- A compressed 2xx body counts as a cut-off transfer when a scan of its brackets and strings shows the JSON
+  document unfinished, wherever it stops. A complete body that isn't JSON is an `UnexpectedResponseError`, and
+  is no longer retried. A decoder bug is rethrown instead of being reported as the server's fault.
 - A repeated webhook header that the server joined into one string verifies through the plain-object form, as it
   does through `Headers`. `maxBodyBytes` must be a non-negative integer, so `NaN` no longer turns the cap off, and
   a parsed Express request gets the `express.raw()` hint instead of a `TypeError`.
@@ -102,4 +103,5 @@ All notable changes to this project are documented in this file. The format is b
   says to check `APITimeoutError` before `APIConnectionError`, the `waitForSearch` doc describes the real poll
   schedule, and `sampleWebhookBody()` says its event is from `live`.
 - The Workers `User-Agent` token is `workers/unknown` also under `nodejs_compat`.
-- The conformance runner checks the requests of a cancel scenario and accepts only an `AbortError` as the cancel.
+- The conformance runner checks the requests of a cancel scenario, accepts only the aborted signal's own reason
+  as the cancel, and runs the raw webhook vectors with repeated headers as lists and as Node joins them.

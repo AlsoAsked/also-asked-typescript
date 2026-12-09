@@ -1,6 +1,7 @@
 /** Runs one scenario in process (virtual time) or through the mock server, and returns its result entry. */
 import { inspect } from 'node:util';
 import { AlsoAskedClient, withSeams } from '../../src/client.ts';
+import type { WebhookEvent } from '../../src/index.ts';
 import { defaultsDump } from '../../src/internal/defaults.ts';
 import { realSeams, type Seams } from '../../src/internal/seams.ts';
 import { signWebhookForTesting } from '../../src/testing.ts';
@@ -97,17 +98,52 @@ function resolveArg(value: Json, steps: Readonly<Record<string, Json>>): Json {
   return value;
 }
 
-function vectorHeaders(vector: Json): Record<string, string | string[]> {
+/** The vector's headers as a plain object: a repeated name is a list, or, as Node's `IncomingMessage` has it, joined. */
+function vectorHeaders(vector: Json, joined: boolean): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
   for (const [name, value] of vector.headers as [string, string][]) {
     const existing = out[name];
     if (existing === undefined) {
       out[name] = value;
+    } else if (joined) {
+      out[name] = `${String(existing)}, ${value}`;
     } else {
       out[name] = [...(Array.isArray(existing) ? existing : [existing]), value];
     }
   }
   return out;
+}
+
+async function settle(run: Promise<WebhookEvent>): Promise<unknown> {
+  try {
+    return await run;
+  } catch (error) {
+    return error;
+  }
+}
+
+/** The raw form with both shapes a server gives repeated headers; they must agree. */
+async function runRaw(
+  now: () => number,
+  body: Uint8Array,
+  vector: Json,
+  key: string,
+): Promise<unknown> {
+  const lists = await settle(verifyWebhookAt(now, body, vectorHeaders(vector, false), key));
+  const joined = await settle(verifyWebhookAt(now, body, vectorHeaders(vector, true), key));
+  const same =
+    lists instanceof Error || joined instanceof Error
+      ? errorClass(lists) === errorClass(joined)
+      : (lists as WebhookEvent).eventId === (joined as WebhookEvent).eventId;
+  if (!same) {
+    throw new Error(
+      `the list and joined header shapes disagree: ${errorClass(lists)} and ${errorClass(joined)}`,
+    );
+  }
+  if (lists instanceof Error) {
+    throw lists;
+  }
+  return lists;
 }
 
 function vectorKey(vector: Json): string {
@@ -134,7 +170,7 @@ export async function runVector(
   const now = (): number => Number(vector.now);
   try {
     if (form === 'raw') {
-      return { value: await verifyWebhookAt(now, body, vectorHeaders(vector), key) };
+      return { value: await runRaw(now, body, vector, key) };
     }
     const chunkBytes = Number(vector.reads?.chunkBytes ?? 64 * 1024);
     let chunksRead = 0;
@@ -285,6 +321,7 @@ function checkOutcome(
   expected: Json,
   scenario: Json,
   values: Readonly<Record<string, string>>,
+  cancelReason?: unknown,
 ): string[] {
   const failures: string[] = [];
   const secret = apiKeyOf(scenario);
@@ -373,7 +410,8 @@ function checkOutcome(
     return failures;
   }
   if ('cancelled' in expected) {
-    if (!(actual instanceof Error) || actual.name !== 'AbortError') {
+    // The call must reject with the reason of the signal the runner aborted, not with some other error.
+    if (cancelReason === undefined || actual !== cancelReason) {
       failures.push(`${stepId}: expected cancellation, got ${errorClass(actual)}`);
     }
     return failures;
@@ -645,6 +683,7 @@ export async function runScenario(
   const client = buildClient(scenario, placeholders, seams, fake?.fetch);
   const steps: Record<string, unknown> = {};
   const cancels = (scenario.steps as Json[]).filter((step) => 'cancel' in step);
+  const allControllers = new Map<string, AbortController>();
   const startMono = clock.mono;
   const realStart = performance.now();
   for (const step of scenario.steps as Json[]) {
@@ -657,6 +696,7 @@ export async function runScenario(
       if (calls.some((call) => call.id === cancel.cancel)) {
         const controller = new AbortController();
         controllers.set(String(cancel.cancel), controller);
+        allControllers.set(String(cancel.cancel), controller);
         clock.at(Number(cancel.at) * 1000, () => {
           controller.abort();
         });
@@ -703,7 +743,16 @@ export async function runScenario(
     }
   }
   for (const [stepId, outcome] of Object.entries((expected.steps ?? {}) as Record<string, Json>)) {
-    failures.push(...checkOutcome(stepId, steps[stepId], outcome, scenario, {}));
+    failures.push(
+      ...checkOutcome(
+        stepId,
+        steps[stepId],
+        outcome,
+        scenario,
+        {},
+        allControllers.get(stepId)?.signal.reason,
+      ),
+    );
   }
   if ('elapsed' in expected) {
     const bounds: Json = expected.elapsed;
