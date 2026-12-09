@@ -23,6 +23,9 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const examples = `${root}examples`;
 const SIGNING_KEY = '0'.repeat(96);
 const SANDBOX_KEY = `aa-sandbox-handlers${'0'.repeat(32)}`;
+const QUEUED = /^Queued search (\S+)$/u;
+/** The deliveries a sandbox handler queues: the valid event and the large one; every other kind is refused or ignored. */
+const QUEUED_DELIVERIES = 2;
 
 /** The answer each kind of delivery needs: the status class every handler gives. */
 const EXPECTED: readonly (readonly [string, (status: number) => boolean])[] = [
@@ -36,6 +39,8 @@ const EXPECTED: readonly (readonly [string, (status: number) => boolean])[] = [
 
 interface RunningHandler {
   readonly url: string;
+  /** The search IDs the handler has queued so far. */
+  readonly queued: readonly string[];
   stop(): Promise<void> | void;
 }
 
@@ -98,7 +103,20 @@ async function startProcess(file: string, path: string): Promise<RunningHandler>
   const child = spawn(execPath, [file], {
     cwd: examples,
     env: { ...env, ...handlerEnvironment(), PORT: String(port) },
-    stdio: ['ignore', 'ignore', 'inherit'],
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const queued: string[] = [];
+  let pending = '';
+  child.stdout.on('data', (chunk: Buffer) => {
+    pending += chunk.toString('utf8');
+    const lines = pending.split('\n');
+    pending = lines.pop() ?? '';
+    for (const line of lines) {
+      const id = QUEUED.exec(line)?.[1];
+      if (id !== undefined) {
+        queued.push(id);
+      }
+    }
   });
   try {
     await waitForPort(port, child);
@@ -108,6 +126,7 @@ async function startProcess(file: string, path: string): Promise<RunningHandler>
   }
   return {
     url: `http://127.0.0.1:${String(port)}${path}`,
+    queued,
     stop: () => {
       child.kill('SIGTERM');
     },
@@ -145,7 +164,11 @@ function webRequest(incoming: IncomingMessage): Request {
 }
 
 /** Hosts a function of a web `Request` on a loopback port. */
-async function startFunction(handle: WebHandler, path: string): Promise<RunningHandler> {
+async function startFunction(
+  handle: WebHandler,
+  path: string,
+  queued: readonly string[],
+): Promise<RunningHandler> {
   const server = createServer((incoming, outgoing) => {
     handle(webRequest(incoming)).then(
       (response) => {
@@ -160,6 +183,7 @@ async function startFunction(handle: WebHandler, path: string): Promise<RunningH
   const port = await listen(server);
   return {
     url: `http://127.0.0.1:${String(port)}${path}`,
+    queued,
     stop: async () => {
       await close(server);
     },
@@ -199,10 +223,28 @@ async function startNextRoute(): Promise<RunningHandler> {
   if (!isNextRoute(route)) {
     throw new Error('the Next.js route exports no POST');
   }
-  return await startFunction(
+  const queued: string[] = [];
+  const log = console.log;
+  console.log = (...args: unknown[]): void => {
+    const id = QUEUED.exec(String(args[0]))?.[1];
+    if (id === undefined) {
+      log(...args);
+    } else {
+      queued.push(id);
+    }
+  };
+  const handler = await startFunction(
     async (request) => await route.POST(request),
     '/api/webhooks/alsoasked',
+    queued,
   );
+  return {
+    ...handler,
+    stop: async () => {
+      console.log = log;
+      await handler.stop();
+    },
+  };
 }
 
 async function startWorker(): Promise<RunningHandler> {
@@ -221,7 +263,7 @@ async function startWorker(): Promise<RunningHandler> {
       },
     },
   };
-  return await startFunction(async (request) => await worker.fetch(request, bindings), '/');
+  return await startFunction(async (request) => await worker.fetch(request, bindings), '/', queue);
 }
 
 const HANDLERS: Readonly<Record<string, () => Promise<RunningHandler>>> = {
@@ -267,6 +309,20 @@ try {
           failures += 1;
           stderr.write(`FAIL ${name} ${kind}: answered ${String(status)}\n`);
         }
+      }
+      // A queued search is logged after the answer is sent, so give the last one time to arrive, and any extra one
+      // (an event from the other environment that the handler should have ignored) time to show.
+      for (let waited = 0; waited < 40 && handler.queued.length < QUEUED_DELIVERIES; waited += 1) {
+        await sleep(50);
+      }
+      await sleep(250);
+      if (handler.queued.length === QUEUED_DELIVERIES) {
+        stdout.write(`ok ${name} queued ${String(handler.queued.length)} searches\n`);
+      } else {
+        failures += 1;
+        stderr.write(
+          `FAIL ${name}: queued ${String(handler.queued.length)} searches, expected ${String(QUEUED_DELIVERIES)} (the valid and the large event)\n`,
+        );
       }
     } finally {
       await handler.stop();

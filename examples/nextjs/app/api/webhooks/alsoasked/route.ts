@@ -19,6 +19,7 @@ export async function POST(request: Request): Promise<Response> {
     const event = await verifyWebhook(request, process.env['ALSOASKED_WEBHOOK_SIGNING_KEY'] ?? '');
     if (event.environment === client.environment) {
       queue.push(event.search.id); // Queue the search ID, never the raw request.
+      console.log(`Queued search ${event.search.id}`);
     }
     return new Response(null, { status: 204 });
   } catch (error) {

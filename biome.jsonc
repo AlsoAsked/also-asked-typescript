@@ -163,7 +163,12 @@
             "noIncrementDecrement": "off",
             "useReadonlyClassProperties": "off"
           },
-          "suspicious": { "noConditionalExpect": "off", "noShadow": "off", "useAwait": "off" },
+          "suspicious": {
+            "noConditionalExpect": "off",
+            "noShadow": "off",
+            "useAwait": "off",
+            "noConsole": "off"
+          },
           "performance": { "noNamespaceImport": "off", "useTopLevelRegex": "off" },
           "complexity": {
             "useMaxParams": "off",
