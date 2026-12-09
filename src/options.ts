@@ -52,31 +52,31 @@ export interface SearchOptions {
    * The language code, one of {@link (Language:variable)}'s values or a raw code. Codes are case-sensitive
    * (`zh-CN`, and `iw` for Hebrew). The server's default is `en`.
    */
-  language?: Language | undefined;
+  readonly language?: Language | undefined;
   /**
    * The region code, one of {@link (Region:variable)}'s values or a raw code. Codes are case-sensitive (`gb`,
    * not `GB`). The server's default is `us`.
    */
-  region?: Region | undefined;
+  readonly region?: Region | undefined;
   /**
    * How many levels of questions to fetch. Each unique term without stored results costs one credit at depth 1
    * or 2 and four at depth 3. The server's default is 2.
    */
-  depth?: number | undefined;
+  readonly depth?: number | undefined;
   /**
    * Whether to ignore stored results; `true` charges every term. The server's default is `false`.
    */
-  fresh?: boolean | undefined;
+  readonly fresh?: boolean | undefined;
   /** Whether to send webhook events for the search. The server's default is `true`. */
-  notifyWebhooks?: boolean | undefined;
+  readonly notifyWebhooks?: boolean | undefined;
   /** A point to localise the search; both numbers must be finite. */
-  coordinates?: Coordinates | undefined;
+  readonly coordinates?: Coordinates | undefined;
   /**
    * The idempotency key. Pass a stored key for your own retries, a queue redelivery or a cron re-run, with the
    * same terms in the same order; a key reused for a different search gets `IdempotencyKeyMismatchError`.
    * Generated when unset.
    */
-  idempotencyKey?: string | undefined;
+  readonly idempotencyKey?: string | undefined;
 }
 
 /**

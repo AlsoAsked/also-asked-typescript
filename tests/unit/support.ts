@@ -1,5 +1,5 @@
-import { AlsoAskedClient } from '../../src/client.ts';
-import { realSeams, type Seams, seamsKey } from '../../src/internal/seams.ts';
+import { AlsoAskedClient, withSeams } from '../../src/client.ts';
+import { realSeams, type Seams } from '../../src/internal/seams.ts';
 import type { ClientOptions } from '../../src/options.ts';
 import { VirtualClock } from '../conformance/inprocess.ts';
 
@@ -112,10 +112,9 @@ export function scripted(
       return key;
     },
   };
-  const client = new AlsoAskedClient(SANDBOX_KEY, {
-    httpClient: fetchStep,
-    ...options,
-    [seamsKey]: seams,
-  } as ClientOptions);
+  const client = withSeams(
+    seams,
+    () => new AlsoAskedClient(SANDBOX_KEY, { httpClient: fetchStep, ...options }),
+  );
   return { client, clock, requests, keys };
 }

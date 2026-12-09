@@ -48,6 +48,17 @@ export class AlsoAskedError extends Error {
  * @param value - Any value, usually a caught error.
  * @returns Whether the value carries the `AlsoAskedError` brand.
  *
+ * @example
+ * ```ts
+ * try {
+ *   await client.getAccount();
+ * } catch (error) {
+ *   if (isAlsoAskedError(error) && error.retryable) {
+ *     // Try again later.
+ *   }
+ * }
+ * ```
+ *
  * @public
  */
 export function isAlsoAskedError(value: unknown): value is AlsoAskedError {

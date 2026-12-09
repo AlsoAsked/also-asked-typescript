@@ -554,13 +554,13 @@ export interface SearchInputs {
 
 // @public
 export interface SearchOptions {
-    coordinates?: Coordinates | undefined;
-    depth?: number | undefined;
-    fresh?: boolean | undefined;
-    idempotencyKey?: string | undefined;
-    language?: Language | undefined;
-    notifyWebhooks?: boolean | undefined;
-    region?: Region | undefined;
+    readonly coordinates?: Coordinates | undefined;
+    readonly depth?: number | undefined;
+    readonly fresh?: boolean | undefined;
+    readonly idempotencyKey?: string | undefined;
+    readonly language?: Language | undefined;
+    readonly notifyWebhooks?: boolean | undefined;
+    readonly region?: Region | undefined;
 }
 
 // @public

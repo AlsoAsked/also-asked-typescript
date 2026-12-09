@@ -1,6 +1,5 @@
 import {
-  type APIError,
-  APIError as ApiError,
+  APIError,
   MethodNotAllowedError,
   RateLimitError,
   UnknownEndpointError,
@@ -9,7 +8,7 @@ import {
 import type { SearchOutcomeUnknownError } from '../errors/search.ts';
 import type { UnexpectedResponseError } from '../errors/transport.ts';
 import type { ResponseMeta } from '../models.ts';
-import type { Call, SearchState } from './call.ts';
+import type { Exchange, SearchState } from './call.ts';
 import { decodeFieldErrors, typedBody } from './decode.ts';
 import {
   metaFields,
@@ -17,7 +16,7 @@ import {
   TYPED_ERRORS,
   unexpectedResponseError,
 } from './failures.ts';
-import { makeError } from './make-error.ts';
+import { makeError, setFields } from './make-error.ts';
 import {
   bodyExcerpt,
   decodeFailureMessage,
@@ -104,7 +103,7 @@ function statesWait(
   );
 }
 
-function waitSentence(
+function trailingHint(
   errorClass: new (message: string) => APIError,
   typedMessage: string | null,
   reply: Reply,
@@ -141,12 +140,12 @@ function classifyResponse(
   if (bodyType === null) {
     return reply.status === 429
       ? { errorClass: RateLimitError, retryable: true, typedMessage: null }
-      : { errorClass: ApiError, retryable, typedMessage: null };
+      : { errorClass: APIError, retryable, typedMessage: null };
   }
-  const errorClass = TYPED_ERRORS.get(bodyType) ?? ApiError;
+  const errorClass = TYPED_ERRORS.get(bodyType) ?? APIError;
   if (bodyType === 'rate_limit_exceeded' || bodyType === 'internal_server') {
     retryable = true;
-  } else if (errorClass !== ApiError) {
+  } else if (errorClass !== APIError) {
     retryable = false;
   }
   const raw = body?.['message'];
@@ -162,8 +161,8 @@ export class ResponseErrors {
   }
 
   /** Returns the identity of the request a response answered. */
-  identityOf(reply: Reply, call: Call): RequestIdentity {
-    return { ...call.identity(), lastResponseAt: reply.arrivedAt };
+  identityOf(reply: Reply, exchange: Exchange): RequestIdentity {
+    return { ...exchange.identity(), lastResponseAt: reply.arrivedAt };
   }
 
   /** Returns the body's `status` when it is a string. */
@@ -180,21 +179,22 @@ export class ResponseErrors {
    * Builds the contract's error for a response that isn't a success.
    *
    * @param reply - The response.
-   * @param call - The call it answered.
+   * @param exchange - The request it answered.
    * @returns The error to throw; an outcome-unknown error when an earlier attempt was ambiguous.
    */
-  errorFor(reply: Reply, call: Call): Error {
-    let identity = this.identityOf(reply, call);
-    const state = call.searchState;
+  errorFor(reply: Reply, exchange: Exchange): Error {
+    const { spec } = exchange;
+    let identity = this.identityOf(reply, exchange);
+    const state = spec.searchState;
     if (reply.status >= 300 && reply.status < 400) {
-      const redirect = this.unexpected(reply, call, null, null, identity);
-      return state?.ambiguous === true && call.idempotencyKey !== null
-        ? this.outcomeUnknown(state, redirect, reply, call.attemptNumber, identity)
+      const redirect = this.unexpected(reply, exchange, null, null, identity);
+      return state?.ambiguous === true && spec.idempotencyKey !== null
+        ? this.outcomeUnknown(state, redirect, reply, exchange.attemptNumber, identity)
         : redirect;
     }
     const { type: bodyType, object: body } = typedBody(reply.body);
     const retryAfter = this.retryAfter(reply);
-    let meta = metaOf(reply, call.idempotencyKey);
+    let meta = metaOf(reply, spec.idempotencyKey);
     if (meta.rayId === undefined && body !== null && typeof body['ray_id'] === 'string') {
       meta = { ...meta, rayId: body['ray_id'] };
       if (identity.rayIds.length === 0) {
@@ -204,7 +204,7 @@ export class ResponseErrors {
     const classified = classifyResponse(reply, bodyType, body);
     const message =
       (classified.typedMessage ?? untypedMessage(reply, body, retryAfter)) +
-      waitSentence(classified.errorClass, classified.typedMessage, reply, body, retryAfter) +
+      trailingHint(classified.errorClass, classified.typedMessage, reply, body, retryAfter) +
       requestSuffix(identity);
     if (state !== null) {
       state.lastMeta = meta;
@@ -215,27 +215,26 @@ export class ResponseErrors {
       type: bodyType,
       requestIds: identity.requestIds,
       rayIds: identity.rayIds,
-      attempts: call.attemptNumber,
-      idempotencyKey: call.idempotencyKey ?? undefined,
+      attempts: exchange.attemptNumber,
+      idempotencyKey: spec.idempotencyKey ?? undefined,
       contentType: bodyType === null ? (contentTypeOf(reply) ?? undefined) : undefined,
       bodyExcerpt: bodyType === null ? bodyExcerpt(reply.body) : undefined,
       retryable: classified.retryable,
       retryAfter: retryAfter ?? undefined,
       ...metaFields(meta),
-      searchId: call.searchId ?? state?.searchId ?? undefined,
-      allow:
-        classified.errorClass === MethodNotAllowedError
-          ? (reply.header('Allow') ?? undefined)
-          : undefined,
-      fieldErrors:
-        classified.errorClass === ValidationError ? decodeFieldErrors(body?.['errors']) : undefined,
+      searchId: spec.searchId ?? state?.searchId ?? undefined,
     });
+    if (error instanceof MethodNotAllowedError) {
+      setFields(error, { allow: reply.header('Allow') ?? undefined });
+    } else if (error instanceof ValidationError) {
+      setFields(error, { fieldErrors: decodeFieldErrors(body?.['errors']) });
+    }
     if (
       state?.ambiguous === true &&
-      call.idempotencyKey !== null &&
+      spec.idempotencyKey !== null &&
       !(bodyType !== null && PROVES_NO_SEARCH.has(bodyType))
     ) {
-      return this.outcomeUnknown(state, error, reply, call.attemptNumber, identity);
+      return this.outcomeUnknown(state, error, reply, exchange.attemptNumber, identity);
     }
     return error;
   }
@@ -243,12 +242,13 @@ export class ResponseErrors {
   /** Builds the error for a response the SDK can't use: a 3xx, or a body that doesn't decode. */
   unexpected(
     reply: Reply,
-    call: Call,
+    exchange: Exchange,
     cause: unknown,
     resendKey: string | null = null,
-    identity: RequestIdentity = this.identityOf(reply, call),
+    identity: RequestIdentity = this.identityOf(reply, exchange),
   ): UnexpectedResponseError {
-    const state = call.searchState;
+    const { spec } = exchange;
+    const state = spec.searchState;
     let message: string;
     if (reply.status >= 300 && reply.status < 400) {
       const location = reply.header('Location');
@@ -263,9 +263,9 @@ export class ResponseErrors {
     return unexpectedResponseError(message, {
       status: reply.status,
       identity,
-      meta: metaOf(reply, call.idempotencyKey),
-      attempts: call.attemptNumber,
-      key: call.idempotencyKey,
+      meta: metaOf(reply, spec.idempotencyKey),
+      attempts: exchange.attemptNumber,
+      key: spec.idempotencyKey,
       contentType: contentTypeOf(reply),
       excerpt: bodyExcerpt(reply.body),
       location: reply.header('Location'),

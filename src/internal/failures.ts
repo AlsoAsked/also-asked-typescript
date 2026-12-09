@@ -18,7 +18,7 @@ import {
   SearchWaitTimeoutError,
 } from '../errors/search.ts';
 import { UnexpectedResponseError } from '../errors/transport.ts';
-import type { ResponseMeta, Search } from '../models.ts';
+import type { RateLimit, ResponseMeta, Search } from '../models.ts';
 import type { SearchState } from './call.ts';
 import { IDEMPOTENCY_KEY_RETENTION } from './defaults.ts';
 import { makeError } from './make-error.ts';
@@ -30,7 +30,12 @@ import {
 } from './messages.ts';
 
 /** The metadata fields every error carries. */
-export function metaFields(meta: ResponseMeta | null): Record<string, unknown> {
+export function metaFields(meta: ResponseMeta | null): {
+  readonly requestId: string | undefined;
+  readonly rayId: string | undefined;
+  readonly credits: number | undefined;
+  readonly rateLimit: RateLimit | undefined;
+} {
   return {
     requestId: meta?.requestId,
     rayId: meta?.rayId,
@@ -90,8 +95,6 @@ export function waitTimeoutError(
     searchId,
     lastSearch: input.lastSearch ?? undefined,
     idempotencyKey: input.key ?? undefined,
-    requestIds: input.identity?.requestIds,
-    rayIds: input.identity?.rayIds,
     ...metaFields(input.meta),
     retryAfter: input.retryAfter ?? undefined,
   });
@@ -113,8 +116,6 @@ export function deletedError(
     {
       searchId,
       idempotencyKey: input.key ?? undefined,
-      requestIds: input.identity.requestIds,
-      rayIds: input.identity.rayIds,
       ...metaFields(input.meta),
     },
   );

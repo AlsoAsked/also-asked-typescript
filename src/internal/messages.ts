@@ -10,14 +10,14 @@ export interface RequestIdentity {
   readonly lastAttemptAt: number | null;
 }
 
+const MILLISECONDS_SUFFIX = /\.\d{3}Z$/u;
+
 /**
  * Formats a time as RFC 3339 in UTC, to the second.
  *
  * @param milliseconds - Milliseconds since the epoch.
  * @returns The `YYYY-MM-DDTHH:MM:SSZ` text.
  */
-const MILLISECONDS_SUFFIX = /\.\d{3}Z$/u;
-
 function rfc3339(milliseconds: number): string {
   return new Date(milliseconds).toISOString().replace(MILLISECONDS_SUFFIX, 'Z');
 }

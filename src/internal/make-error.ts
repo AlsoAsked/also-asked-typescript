@@ -1,21 +1,45 @@
 import type { AlsoAskedError } from '../errors/base.ts';
 
-/** The fields of an error, set by the SDK after it creates the error. `undefined` leaves a field absent. */
-export type ErrorFields = Readonly<Record<string, unknown>>;
-
 /** The constructor shape every SDK error class shares. */
 export type ErrorClass<E extends AlsoAskedError> = new (
   message: string,
   options?: ErrorOptions,
 ) => E;
 
+/**
+ * The fields an error class declares, as the optional values `makeError` takes: a field the class doesn't
+ * declare is a compile error, and one that is `undefined` is left off the error.
+ */
+export type ErrorFields<E extends AlsoAskedError> = {
+  -readonly [K in Exclude<keyof E, keyof Error>]?: E[K] | undefined;
+};
+
 function frozen(value: readonly unknown[]): readonly unknown[] {
   return Object.freeze([...value]);
 }
 
 /**
- * Creates an error and sets its fields as own, enumerable, read-only properties, so the error's JSON form
- * keeps them and drops the transport `cause`.
+ * Sets an error's fields as own, enumerable, read-only properties, so the error's JSON form keeps them.
+ *
+ * @param error - The error to set fields on.
+ * @param fields - The fields; those that are `undefined` are left out.
+ * @returns The error.
+ */
+export function setFields<E extends AlsoAskedError>(error: E, fields: ErrorFields<E>): E {
+  for (const [name, value] of Object.entries<unknown>(fields)) {
+    if (value !== undefined) {
+      Object.defineProperty(error, name, {
+        value: Array.isArray(value) ? frozen(value) : value,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+  }
+  return error;
+}
+
+/**
+ * Creates an error and sets its fields, dropping the transport `cause` from its JSON form.
  *
  * @param errorClass - The class to create.
  * @param message - The error's message.
@@ -26,18 +50,9 @@ function frozen(value: readonly unknown[]): readonly unknown[] {
 export function makeError<E extends AlsoAskedError>(
   errorClass: ErrorClass<E>,
   message: string,
-  fields: ErrorFields = {},
+  fields: ErrorFields<E> = {},
   cause?: unknown,
 ): E {
   const error = cause === undefined ? new errorClass(message) : new errorClass(message, { cause });
-  for (const [name, value] of Object.entries(fields)) {
-    if (value !== undefined) {
-      Object.defineProperty(error, name, {
-        value: Array.isArray(value) ? frozen(value) : value,
-        enumerable: true,
-        configurable: true,
-      });
-    }
-  }
-  return error;
+  return setFields(error, fields);
 }
