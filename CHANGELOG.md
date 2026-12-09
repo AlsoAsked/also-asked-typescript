@@ -22,6 +22,10 @@ All notable changes to this project are documented in this file. The format is b
 - A named `SearchInputs` type, with `terms` and `options`, for `SearchOutcomeUnknownError.searchInputs`. The
   conformance submodule is at `fc35551`, whose names table accepts this stub's names and lists `SearchInputs`.
 
+### Changed
+
+- The conformance submodule is at `contract-v1.1.11`, the contract the Python pilot and PHP settled on.
+
 ### Fixed
 
 - `package.json` files keep the layout Yarn writes, so `yarn install` in CI no longer leaves a Biome
