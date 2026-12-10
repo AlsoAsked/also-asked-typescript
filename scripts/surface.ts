@@ -1,6 +1,6 @@
 /**
  * Lists the SDK's exported names from the built declaration files of both entry points into the surface format
- * of conformance/tools/surface.py (plan sections 2.1 and 2.13).
+ * of conformance/tools/surface.py (CONTRACT.md: Names).
  *
  * Usage: node scripts/surface.ts --output .cache/surface.json
  *

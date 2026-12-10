@@ -1,4 +1,4 @@
-// The sandbox smoke suite (plan section 4.6), as plain JavaScript so the release verify job runs it from the packed
+// The sandbox smoke suite, as plain JavaScript so the release verify job runs it from the packed
 // tarball on the floor Node. It reads the rate-limit and credit thresholds first: on a push below a threshold it
 // skips, and with --release it fails. It asserts exact request counts for `[server_error]`, `[unexpected_error]` and
 // `[rate_limit]`, and runs the replay, 402, `[error]`, `[no_results]`, `[delay N]` and `[timeout]` cases. It never

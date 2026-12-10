@@ -1,6 +1,6 @@
 /**
  * Runs every runnable example against its example session of the mock server and compares its standard output
- * with `examples/expected/<name>.txt` (plan section 2.17).
+ * with `examples/expected/<name>.txt`.
  *
  * Usage: node scripts/run-examples.ts [--write] [<name>...]
  *
@@ -18,7 +18,7 @@ import { startMockServer } from './mock-server.ts';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const examples = `${root}examples`;
 
-/** Example name (the conformance example scenario) -> its file under examples/. `null` needs no session. */
+/** Example name (the conformance example scenario) -> its file under examples/. */
 const RUNNABLE: Readonly<Record<string, string>> = {
   quickstart: 'core/quickstart.ts',
   get_account: 'core/get-account.ts',

@@ -1,7 +1,7 @@
 import { env } from 'node:process';
 import { defineConfig } from 'vitest/config';
 
-// The coverage floor of plan section 4.1: COVERAGE_FLOOR (90) percent of lines of the shipped code, with the
+// The coverage floor: COVERAGE_FLOOR (90) percent of lines of the shipped code, with the
 // conformance scenarios included, and COVERAGE_CRITICAL_FLOOR (100) percent of lines of the webhook, retry and
 // error files. CI sets both through the `coverage-floor` block of its workflow. The generated locale constants
 // are data.

@@ -32,7 +32,7 @@ declare const caught: unknown;
 declare const latitude: number;
 declare const timeout: number;
 
-// Every optional input passed as undefined, which the SDK treats exactly as absent (plan section 3).
+// Every optional input passed as undefined, which the SDK treats exactly as absent.
 const options: ClientOptions = {
   environment: undefined,
   baseUrl: undefined,
@@ -85,7 +85,7 @@ export const calls: readonly Promise<unknown>[] = [
   signWebhookForTesting(sampleWebhookBody(), 'key', undefined),
 ];
 
-// The platform's Request fits the structural request type (plan section 3, R3-116).
+// The platform's Request fits the structural request type.
 export const webhookRequest: WebhookRequest = request;
 
 export async function walk(): Promise<number> {

@@ -1,6 +1,6 @@
 /**
  * Starts each webhook handler of `examples/` on a loopback port and has the conformance mock server deliver
- * signed webhooks to it, as production does (plan section 2.17): a valid body, a tampered body, a stale body, an
+ * signed webhooks to it, as production does: a valid body, a tampered body, a stale body, an
  * empty body, a valid body from the other environment, and a body above the frameworks' default limits.
  *
  * Usage: node scripts/run-handlers.ts [express|fastify|hono|nextjs|workers ...]

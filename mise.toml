@@ -10,7 +10,7 @@ typos = "1.52.2"
 vale = "3.28.1"
 zizmor = "1.33.1"
 # END shared
-# Node.js comes from .nvmrc (actions/setup-node in CI) and every JavaScript tool from yarn.lock (plan section 3).
+# Node.js comes from .nvmrc (actions/setup-node in CI) and every JavaScript tool from yarn.lock.
 
 [env]
 YARN = "node .yarn/releases/yarn-4.19.0.cjs"
@@ -104,7 +104,7 @@ run = [
 ]
 
 [tasks.smoke]
-description = "The sandbox smoke suite (plan section 4.6) from the packed tarball; skips without ALSOASKED_API_KEY (pass --release to fail instead)"
+description = "The sandbox smoke suite from the packed tarball; skips without ALSOASKED_API_KEY (pass --release to fail instead)"
 depends = ["pack"]
 run = "node tests/package/sandbox-smoke.mjs"
 

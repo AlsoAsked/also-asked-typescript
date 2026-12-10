@@ -16,7 +16,7 @@ env:
   COVERAGE_FLOOR: "90"
   COVERAGE_CRITICAL_FLOOR: "100"
 # END template: coverage-floor
-# The jobs of plan section 4.1. `check` runs every check the repo has (mise run check): lint, build, API report,
+# The CI jobs. `check` runs every check the repo has (mise run check): lint, build, API report,
 # package, size, names, consumer type-checks, examples, the in-process and socket conformance passes with the
 # results check, and the coverage floor. `package` builds once on the Node of .nvmrc, then repeats the unit tests,
 # the in-process scenarios, the brand check, the CommonJS check, the Jest project and the quick start on each Node.

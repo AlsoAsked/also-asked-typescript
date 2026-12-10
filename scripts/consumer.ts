@@ -1,5 +1,5 @@
 /**
- * Type-checks the packed tarball as consumers see it (plan section 3): tests/consumer/fixtures/usage.ts on
+ * Type-checks the packed tarball as consumers see it: tests/consumer/fixtures/usage.ts on
  * TypeScript 5.0, 5.4, 5.9, 6.0 and 7.0, under `nodenext` from an ESM file (.mts) and a CommonJS file (.cts) and
  * under `bundler`, with only the DOM lib, `@types/node`, `bun-types` or `@cloudflare/workers-types`. Every case
  * has strict, exactOptionalPropertyTypes and noUncheckedIndexedAccess on and skipLibCheck off, so the SDK's own
@@ -23,7 +23,6 @@ interface Outcome {
   readonly mode: string;
   readonly types: string;
   readonly result: Result;
-  readonly output: string;
 }
 
 interface Run {
@@ -95,13 +94,15 @@ function runCase(
   if (strict.ok) {
     return 'pass';
   }
+  let last = strict;
   if (onlyThirdParty(strict.output)) {
     writeConfig(dir, { ...compilerOptions, skipLibCheck: true }, file);
-    if (typeCheck(tsc, dir).ok) {
+    last = typeCheck(tsc, dir);
+    if (last.ok) {
       return 'pass*';
     }
   }
-  stdout.write(`${typeCheck(tsc, dir).output}\n`);
+  stdout.write(`${last.output}\n`);
   return 'FAIL';
 }
 
@@ -127,7 +128,7 @@ for (const typescript of typescripts) {
       };
       const tsc = `${project}node_modules/typescript-${typescript}/bin/tsc`;
       const result = runCase(tsc, dir, compilerOptions, file);
-      outcomes.push({ typescript, mode: mode.name, types: environment.name, result, output: '' });
+      outcomes.push({ typescript, mode: mode.name, types: environment.name, result });
       stdout.write(
         `${result.padEnd(resultWidth)} TypeScript ${typescript}  ${mode.name}  ${environment.name}\n`,
       );

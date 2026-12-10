@@ -133,7 +133,7 @@ export const WebhookFormat = {
 } as const;
 
 /**
- * A webhook body format: one of {@link (WebhookFormat:variable)}'s values.
+ * A webhook body format: one of {@link (WebhookFormat:variable)}'s values, or a raw string for a format a later API version adds.
  *
  * @public
  */
@@ -158,7 +158,7 @@ export const WebhookVerificationReason = {
 } as const;
 
 /**
- * A verification failure reason: one of {@link (WebhookVerificationReason:variable)}'s values.
+ * A verification failure reason: one of {@link (WebhookVerificationReason:variable)}'s values, or a raw string for a reason a later version adds.
  *
  * @public
  */

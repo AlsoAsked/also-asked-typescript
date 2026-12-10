@@ -1,4 +1,11 @@
-import { BODY_EXCERPT_LIMIT, IDEMPOTENCY_KEY_RETENTION } from './defaults.ts';
+import {
+  BODY_EXCERPT_LIMIT,
+  IDEMPOTENCY_KEY_CLAIM_TIMEOUT,
+  IDEMPOTENCY_KEY_RETENTION,
+} from './defaults.ts';
+
+const MILLISECONDS_PER_MINUTE = 60_000;
+const MILLISECONDS_PER_HOUR = 3_600_000;
 
 /** The request an error belongs to: the facts its request-ID sentence reports. */
 export interface RequestIdentity {
@@ -86,7 +93,7 @@ export function outcomeUnknownMessage(input: {
   const retryBefore = rfc3339(input.firstSentAt + IDEMPOTENCY_KEY_RETENTION);
   const lead = `No usable response from POST /search after ${attemptsPhrase(input.attempts)}`;
   const detail = input.conflict
-    ? ': another request is still using the idempotency key. The search may have been created and charged. The key becomes usable again within 6 minutes.'
+    ? `: another request is still using the idempotency key. The search may have been created and charged. The key becomes usable again within ${String(IDEMPOTENCY_KEY_CLAIM_TIMEOUT / MILLISECONDS_PER_MINUTE)} minutes.`
     : '. The search may have been created and charged.';
   const ask = input.conflict
     ? 'To get the search without paying twice, call'
@@ -119,7 +126,7 @@ export function decodeFailureMessage(
   resendKey: string | null,
 ): string {
   if (resendKey !== null) {
-    return `POST /search returned ${String(status)} with a body that doesn't decode, after an attempt whose outcome was unknown. The search may have been created and charged. To get it without paying twice, call ${performWithKey(resendKey)} again within 24 hours of the first attempt, with the same terms in the same order and the same options.${requestSuffix(identity)}`;
+    return `POST /search returned ${String(status)} with a body that doesn't decode, after an attempt whose outcome was unknown. The search may have been created and charged. To get it without paying twice, call ${performWithKey(resendKey)} again within ${String(IDEMPOTENCY_KEY_RETENTION / MILLISECONDS_PER_HOUR)} hours of the first attempt, with the same terms in the same order and the same options.${requestSuffix(identity)}`;
   }
   return `The AlsoAsked API returned HTTP ${String(status)} with a body that doesn't decode.${requestSuffix(identity)}`;
 }

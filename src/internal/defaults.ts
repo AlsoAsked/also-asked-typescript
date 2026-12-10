@@ -18,6 +18,7 @@ export const BODY_EXCERPT_LIMIT = 500;
 export const WEBHOOK_MAX_BODY_BYTES = 1_073_741_824;
 export const WEBHOOK_TOLERANCE_SECONDS = 300;
 export const IDEMPOTENCY_KEY_RETENTION = 86_400_000;
+export const IDEMPOTENCY_KEY_CLAIM_TIMEOUT = 360_000;
 export const ITERATE_SEARCHES_COUNT = 100;
 /** The jitter added to a `Retry-After` wait or a 409 wait: a uniform draw up to this many milliseconds. */
 export const RETRY_AFTER_JITTER = 1000;
@@ -51,7 +52,7 @@ export function defaultsDump(): Record<string, unknown> {
     webhookMaxBodyBytes: WEBHOOK_MAX_BODY_BYTES,
     webhookTolerance: WEBHOOK_TOLERANCE_SECONDS,
     idempotencyKeyRetention: IDEMPOTENCY_KEY_RETENTION / 1000,
-    idempotencyKeyClaimTimeout: 360,
+    idempotencyKeyClaimTimeout: IDEMPOTENCY_KEY_CLAIM_TIMEOUT / 1000,
     iterateSearchesCount: ITERATE_SEARCHES_COUNT,
   };
 }

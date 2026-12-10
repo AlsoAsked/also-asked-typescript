@@ -1,5 +1,5 @@
 {
-  // Biome owns formatting and syntactic lint (plan section 3); oxlint adds the type-aware layer.
+  // Biome owns formatting and syntactic lint; oxlint adds the type-aware layer.
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": {
     "enabled": true,
@@ -64,7 +64,7 @@
       "solid": "none",
       "qwik": "none",
       "vue": "none",
-      // No `domains.types` (plan section 3): oxlint with tsgolint is the one type-aware layer.
+      // No `domains.types`: oxlint with tsgolint is the one type-aware layer.
       "types": "none"
     },
     "rules": {
@@ -111,7 +111,7 @@
               "level": "error",
               "options": { "style": "method" }
             },
-            // One class per file would split the error hierarchy (plan section 2.5) over 24 files.
+            // One class per file would split the error hierarchy (CONTRACT.md: Errors) over 24 files.
             "noExcessiveClassesPerFile": "off",
             // The generated locale file has its own override; client.ts is mostly TSDoc, which the user-facing
             // API reference is built from.
@@ -127,18 +127,17 @@
             "noMagicNumbers": "off",
             // A guard clause with `continue` reads better than nesting the loop body.
             "noContinue": "off",
-            // Retries, polls and body reads are sequential by design; each step depends on the one before.
-            // The rule is performance advice, in `performance`.
             // Public declarations come before the private helpers they use; exports-last would invert that.
             "useExportsLast": "off"
           },
           "performance": {
+            // Retries, polls and body reads are sequential by design; each step depends on the one before.
             "noAwaitInLoops": "off"
           },
           "complexity": {
             // Conflicts with tsc's noPropertyAccessFromIndexSignature, which requires obj['key'] there.
             "useLiteralKeys": "off",
-            // The retry loop and the response classifier branch once per row of plan sections 2.5 and 2.6.
+            // The retry loop and the response classifier branch once per row of the contract's error and retry tables.
             "noExcessiveCognitiveComplexity": {
               "level": "error",
               "options": { "maxAllowedComplexity": 30 }
@@ -181,7 +180,7 @@
       }
     },
     {
-      // The barrel file is allowed only in the root entry point (plan section 3).
+      // The barrel file is allowed only in the root entry point.
       "includes": ["src/index.ts"],
       "linter": { "rules": { "performance": { "noBarrelFile": "off" } } }
     },
@@ -219,7 +218,7 @@
       "linter": { "rules": { "style": { "noMagicNumbers": "off" } } }
     },
     {
-      // handle_errors shows one branch per error class (plan section 2.17), which is the point of the example.
+      // handle_errors shows one branch per error class, which is the point of the example.
       "includes": ["examples/core/handle-errors.ts"],
       "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": "off" } } }
     },

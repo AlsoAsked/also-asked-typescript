@@ -1,4 +1,4 @@
-// One branch per error class (plan section 2.5), most specific first, plus a default branch, printing the
+// One branch per error class (CONTRACT.md: Errors), most specific first, plus a default branch, printing the
 // request ID, Ray ID and whether the same call can safely be sent again.
 // snippet:start handle_errors op.performSearch helper.isAlsoAskedError
 import {

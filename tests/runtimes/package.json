@@ -1,7 +1,7 @@
 {
   "name": "alsoasked-runtimes-test",
   "private": true,
-  "description": "Runs the packed tarball on Bun, Deno and Cloudflare Workers (plan section 4.1).",
+  "description": "Runs the packed tarball on Bun, Deno and Cloudflare Workers.",
   "type": "module",
   "devDependencies": {
     "miniflare": "4.20260730.0"

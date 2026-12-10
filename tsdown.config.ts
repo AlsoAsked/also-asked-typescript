@@ -1,6 +1,6 @@
 import { defineConfig } from 'tsdown';
 
-// One source, two builds (plan section 3): ESM `dist/*.js` + `*.d.ts` and CommonJS `dist/*.cjs` + a
+// One source, two builds: ESM `dist/*.js` + `*.d.ts` and CommonJS `dist/*.cjs` + a
 // self-contained `*.d.cts`, with declarations from oxc because `isolatedDeclarations` is on.
 export default defineConfig({
   entry: { index: 'src/index.ts', testing: 'src/testing.ts' },

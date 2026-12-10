@@ -430,7 +430,7 @@ bulk example does.
 
 ## Blocking times
 
-The worst case to the last response headers, with the defaults, from the plan's retry rules: each attempt can use
+The worst case to the last response headers, with the defaults, from the contract's retry rules: each attempt can use
 its `requestTimeout`, then a backoff or a `maxRetryWait` sleep.
 
 | Call | Worst case to the last response headers |

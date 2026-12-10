@@ -1,4 +1,4 @@
-// Decodes a body file through the packed tarball's public API and prints peak memory and time (plan section 2.12).
+// Decodes a body file through the packed tarball's public API and prints peak memory and time (CONTRACT.md: Large bodies).
 // `scripts/memory-budget.ts` generates the 1,000-term depth-3 body and runs this in a fresh process, so the peak
 // is the decode's own. Usage: node tests/package/memory-decode.mjs <body.json>
 import { readFileSync } from 'node:fs';

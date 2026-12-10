@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 # END template: top
 
-# The npm release (plan sections 4.3 and 4.8): build -> verify -> attest -> publish (stage only, on a GitHub-hosted
+# The npm release: build -> verify -> attest -> publish (stage only, on a GitHub-hosted
 # runner, no checkout) -> finish-npm (after the owner approves the staged version on npm with 2FA) -> post-publish.
 # No job publishes directly: the trusted publisher on npm is stage-only, so staging is all CI can do.
 jobs:
@@ -115,7 +115,7 @@ jobs:
     name: verify
     needs: [build]
     environment: sandbox
-    # The memory budget runs here, so the job gets 30 minutes, not the template's 15 (plan section 4.1).
+    # The memory budget runs here, so the job gets 30 minutes, not the template's 15.
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i/spot=false/retry=false
     timeout-minutes: 30
     env:
@@ -260,7 +260,7 @@ jobs:
   publish:
     name: publish (npm, staged)
     needs: [build, verify, attest]
-    # The owner-made first upload (plan section 4.8): the repo variable NPM_SKIP_PUBLISH is set to the tag before
+    # The owner-made first upload: the repo variable NPM_SKIP_PUBLISH is set to the tag before
     # it and deleted after it, and the owner uploads the attested tarball by hand.
     if: ${{ needs.build.result == 'success' && needs.verify.result == 'success' && needs.attest.result == 'success' && vars.NPM_SKIP_PUBLISH != github.ref_name }}
     environment:

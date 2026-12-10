@@ -1,7 +1,7 @@
 # Examples
 
 Every example is one complete program or handler. The directory is a separate project with its own `yarn.lock`, so
-framework dependencies stay out of the SDK's manifest and lockfile (plan section 2.17), and it installs the packed
+framework dependencies stay out of the SDK's manifest and lockfile, and it installs the packed
 SDK tarball, not the source. Next.js and Cloudflare Workers each have a package of their own below it.
 
 To check them all from the repo root, run `yarn examples` (type-checks the three packages against the tarball), then

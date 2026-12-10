@@ -1,5 +1,5 @@
 /**
- * Writes src/locales.ts from conformance/spec/locales.json (plan section 2.4), or with `--check` fails when the
+ * Writes src/locales.ts from conformance/spec/locales.json, or with `--check` fails when the
  * committed file differs.
  */
 import { readFileSync, writeFileSync } from 'node:fs';

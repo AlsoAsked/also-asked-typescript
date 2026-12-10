@@ -1,5 +1,5 @@
 'use strict';
-// The brand check of plan section 3: with the ESM and the CommonJS copy of the packed tarball loaded in one
+// The brand check: with the ESM and the CommonJS copy of the packed tarball loaded in one
 // process, `instanceof` of every exported error class and `isAlsoAskedError` give the same answer whichever copy
 // made the error and whichever copy's class is on the right, following the hierarchy in contract/errors.json.
 const assert = require('node:assert/strict');

@@ -1,7 +1,7 @@
 {
   "name": "alsoasked-consumer-fixtures",
   "private": true,
-  "description": "Type-checks the packed tarball as consumers see it (plan section 3).",
+  "description": "Type-checks the packed tarball as consumers see it.",
   "type": "module",
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261128.1",

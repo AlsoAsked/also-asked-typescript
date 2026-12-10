@@ -1,6 +1,6 @@
 /**
  * Checks the packed tarball's contents against an allow-list, and its version against the version constant and,
- * with `--tag`, the release tag (plan section 4.3, the package-contents check).
+ * with `--tag`, the release tag (the package-contents check).
  *
  * Usage: node scripts/check-package.ts <tarball> [--tag vX.Y.Z[-beta.N]]
  */

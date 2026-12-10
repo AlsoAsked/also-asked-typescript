@@ -43,8 +43,8 @@ interface NameRow {
 }
 
 /**
- * The TypeScript symbols of the names table's operations, constructors and helpers (plan section 2.17 wants an
- * example on each), read from the contract so the list can't drift from it.
+ * The TypeScript symbols of the names table's operations, constructors and helpers (each needs an
+ * example), read from the contract so the list can't drift from it.
  */
 function documentedNames(): readonly string[] {
   const parsed: unknown = JSON.parse(

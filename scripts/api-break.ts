@@ -1,6 +1,6 @@
 /**
  * Compares the API report of the build (`etc/*.api.md`) with the one at the previous release tag and lists the
- * lines that were removed or changed (plan sections 4.1 and 4.3, the API-break check of the built artefact).
+ * lines that were removed or changed (the API-break check of the built artefact).
  *
  * Usage: node scripts/api-break.ts [--tag vX.Y.Z]
  *

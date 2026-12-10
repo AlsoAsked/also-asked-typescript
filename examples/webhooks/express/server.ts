@@ -1,4 +1,4 @@
-// The README webhook handler (plan sections 2.11 and 2.17): Express with the raw body.
+// The README webhook handler (CONTRACT.md: Webhooks): Express with the raw body.
 // snippet:start webhook_express helper.verifyWebhook prop.environment
 
 import process from 'node:process';

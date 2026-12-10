@@ -4,15 +4,12 @@ const DIGITS = /^[0-9]+$/u;
 const HTTP_DATE =
   /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$/u;
 
-/** One HTTP response, with its body read and the IDs of the attempts that led to it. */
+/** One HTTP response, with its body read. */
 export class Reply {
   readonly status: number;
   readonly headers: readonly (readonly [string, string])[];
   body: Uint8Array;
   arrivedAt: number;
-  requestIds: readonly string[] = [];
-  rayIds: readonly string[] = [];
-  attempts = 0;
 
   constructor(
     status: number,
@@ -89,17 +86,16 @@ const INTEGER_HEADER = /^-?[0-9]+$/u;
  * @returns The metadata.
  */
 export function responseMeta(
-  reply: Reply | null,
+  reply: Reply,
   idempotencyKey?: string,
   replayed = false,
 ): ResponseMeta {
-  const requestId = reply?.header('X-Request-Id') ?? null;
-  const rayId = reply?.header('CF-Ray') ?? null;
-  const credits =
-    reply === null ? null : integerHeader(reply, 'X-AlsoAsked-Credits', INTEGER_HEADER);
-  const limit = reply === null ? null : integerHeader(reply, 'X-RateLimit-Limit', DIGITS);
-  const remaining = reply === null ? null : integerHeader(reply, 'X-RateLimit-Remaining', DIGITS);
-  const reset = reply === null ? null : integerHeader(reply, 'X-RateLimit-Reset', DIGITS);
+  const requestId = reply.header('X-Request-Id');
+  const rayId = reply.header('CF-Ray');
+  const credits = integerHeader(reply, 'X-AlsoAsked-Credits', INTEGER_HEADER);
+  const limit = integerHeader(reply, 'X-RateLimit-Limit', DIGITS);
+  const remaining = integerHeader(reply, 'X-RateLimit-Remaining', DIGITS);
+  const reset = integerHeader(reply, 'X-RateLimit-Reset', DIGITS);
   let rateLimit: RateLimit | null = null;
   if (limit !== null && remaining !== null && reset !== null) {
     rateLimit = { limit, remaining, resetAt: new Date(reset * 1000) };

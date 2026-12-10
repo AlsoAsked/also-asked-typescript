@@ -64,7 +64,7 @@ export function backoff(retryNumber: number, draw: number): number {
 }
 
 /**
- * Classifies one response (plan section 2.6).
+ * Classifies one response (CONTRACT.md: Retries, timeouts and deadlines).
  *
  * @param input - The response's class and the call's budgets.
  * @param draw - A function returning a value in [0, 1) for jitter.

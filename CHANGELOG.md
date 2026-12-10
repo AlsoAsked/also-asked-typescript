@@ -16,7 +16,7 @@ All notable changes to this project are documented in this file. The format is b
   the valid and the large event and ignored the one from the other environment.
 - An index of every example in `examples/README.md`, and `yarn lint` checks that every example file is in it and
   that each `@example` block of the doc comments type-checks.
-- The full CI of plan section 4.1: `lint`, `check`, `conformance and coverage` (every scenario in process and
+- The full CI: `lint`, `check`, `conformance and coverage` (every scenario in process and
   through the mock server, the results check, the examples and the coverage floors of 90 % overall and 100 % for
   the webhook, retry and error files), `package` on Node.js 22.12.0, 24 and 26 (unit tests, in-process scenarios,
   the brand and CommonJS checks, the Jest 30 project and the quick start), `runtimes` (Node.js, Bun, Deno and
@@ -55,6 +55,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Comments and docs no longer cite the plan's section numbers; the contract's section names stand in where one
+  applies. The webhook and idempotency messages take their durations from the defaults, and unused reply fields
+  are gone.
 - The retry loop is split from the transport. A request is an immutable `RequestSpec` plus the `Exchange` that
   owns its retry state; `Transport` sends one attempt, `RetryLoop` decides and builds the errors, and the client
   reads neither's internals. Error fields are typed per class, so a field the class doesn't declare is a compile
@@ -105,7 +108,7 @@ All notable changes to this project are documented in this file. The format is b
 - An injected `fetch` that followed a redirect gives `UnexpectedResponseError`, and the request an injected `fetch`
   attaches to its error no longer reaches `util.inspect` of ours, so the API key can't show there.
 - A `Map` of headers gives `WebhookVerificationError` (401) and a `Uint16Array` body gives `InvalidArgumentError`.
-- Coverage counts `src/index.ts` too, as plan section 4.1 allows excluding only the locale constants.
+- Coverage counts `src/index.ts` too; only the locale constants are excluded.
 - The `verifyWebhook` doc example answers 2xx and logs a `WebhookMalformedBodyError`, and the BullMQ example no
   longer uses `import.meta.main`, which Node.js 22.12 lacks.
 - `package.json` files keep the layout Yarn writes, so `yarn install` in CI no longer leaves a Biome

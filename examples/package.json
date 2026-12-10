@@ -1,7 +1,7 @@
 {
   "name": "alsoasked-examples",
   "private": true,
-  "description": "The SDK's examples (plan section 2.17), a separate project that installs the packed SDK tarball.",
+  "description": "The SDK's examples, a separate project that installs the packed SDK tarball.",
   "type": "module",
   "scripts": {
     "typecheck": "tsc --project ."

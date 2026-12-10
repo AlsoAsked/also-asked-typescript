@@ -1,7 +1,7 @@
 {
   "name": "alsoasked-jest-test",
   "private": true,
-  "description": "A CommonJS Jest 30 project that loads the packed tarball (plan section 3).",
+  "description": "A CommonJS Jest 30 project that loads the packed tarball.",
   "scripts": {
     "test": "jest"
   },
