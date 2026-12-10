@@ -245,8 +245,10 @@ export interface SearchSummary {
    *
    * @example
    * ```ts
-   * if (search.isDeleted) {
-   *   console.log(`${search.id} was deleted`);
+   * for await (const summary of client.iterateSearches()) {
+   *   if (summary.isDeleted) {
+   *     console.log(`${summary.id} was deleted`);
+   *   }
    * }
    * ```
    */

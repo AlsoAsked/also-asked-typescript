@@ -29,8 +29,9 @@ export interface ClientOptions {
   maxRetries?: number | undefined;
   /**
    * The longest 429 `Retry-After`, in milliseconds, the SDK sleeps for before a retry; `0` is valid. Default
-   * 60,000 ms. Under the defaults a call can block for about 2.5 minutes to the last response headers whatever this
-   * is set to, because a timeout and a backoff cost as much as the sleep.
+   * 60,000 ms. Under the defaults a call can block for about 2.5 minutes to the last response headers; `0` leaves
+   * that unchanged, because a timeout and a backoff cost as much as the sleep, and a larger value raises it (each
+   * earlier attempt can take up to this plus one second).
    */
   maxRetryWait?: number | undefined;
   /**

@@ -229,7 +229,7 @@ describe('v1 webhook bodies', () => {
   });
 });
 
-describe('durations', () => {
+describe('edge inputs, injected fetches and durations', () => {
   it('answers a header Map with a verification error and a wide array with an argument error', async () => {
     const body = sampleWebhookBody();
     const headers = new Map<string, string>();

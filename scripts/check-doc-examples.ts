@@ -36,51 +36,62 @@ function blocks(file: string): string[] {
   );
 }
 
-/** The names-table operations and helpers whose doc comments must carry an `@example` (plan section 2.17). */
-const DOCUMENTED = [
-  'constructor',
-  'fromEnv',
-  'getAccount',
-  'listSearches',
-  'getSearch',
-  'deleteSearch',
-  'performSearch',
-  'startSearch',
-  'waitForSearch',
-  'iterateSearches',
-  'newIdempotencyKey',
-  'isComplete',
-  'isDeleted',
-  'isSuccess',
-  'resultsDepthFirst',
-  'verifyWebhook',
-  'signWebhookForTesting',
-  'sampleWebhookBody',
-  'isAlsoAskedError',
-];
+/** One row of `contract/names.json`, as far as this check reads it. */
+interface NameRow {
+  readonly id: string;
+  readonly cells: { readonly typescript?: { readonly symbol?: string } };
+}
 
-function missingExamples(file: string): string[] {
-  const text = readFileSync(file, 'utf8');
+/**
+ * The TypeScript symbols of the names table's operations, constructors and helpers (plan section 2.17 wants an
+ * example on each), read from the contract so the list can't drift from it.
+ */
+function documentedNames(): readonly string[] {
+  const parsed: unknown = JSON.parse(
+    readFileSync(`${root}conformance/contract/names.json`, 'utf8'),
+  );
+  const rows: readonly NameRow[] =
+    typeof parsed === 'object' && parsed !== null && 'rows' in parsed && Array.isArray(parsed.rows)
+      ? (parsed.rows as readonly NameRow[])
+      : [];
+  const wanted = (id: string): boolean =>
+    id === 'ctor.new' || id === 'ctor.fromEnv' || id.startsWith('op.') || id.startsWith('helper.');
+  const names = rows
+    .filter((row) => wanted(row.id))
+    .map((row) => row.cells.typescript?.symbol)
+    .filter((symbol): symbol is string => symbol !== undefined);
+  return [...new Set(names)];
+}
+
+function missingExamples(files: readonly string[]): string[] {
+  const texts = files.map((file) => [file, readFileSync(file, 'utf8')] as const);
   const missing: string[] = [];
-  for (const name of DOCUMENTED) {
+  for (const name of documentedNames()) {
     const declaration = new RegExp(
       `/\\*\\*((?:(?!\\*/)[\\s\\S])*)\\*/\\s*\\n\\s*(?:export )?(?:static |readonly |async \\*?|function \\*?)*${name}\\b\\s*[(:<]`,
       'gu',
     );
-    for (const match of text.matchAll(declaration)) {
-      // Error classes' constructors are internal; only the client's is in the names table.
-      if (name === 'constructor' && !file.endsWith('client.ts')) {
-        continue;
+    let matches = 0;
+    for (const [file, text] of texts) {
+      for (const match of text.matchAll(declaration)) {
+        // Error classes' constructors are internal; only the client's is in the names table.
+        if (name === 'constructor' && !file.endsWith('client.ts')) {
+          continue;
+        }
+        matches += 1;
+        if (!(match[1] ?? '').includes('@example')) {
+          missing.push(`${name} in ${file.slice(root.length)}`);
+        }
       }
-      if (!(match[1] ?? '').includes('@example')) {
-        missing.push(`${name} in ${file.slice(root.length)}`);
-      }
+    }
+    if (matches === 0) {
+      missing.push(`${name} (no documented declaration found)`);
     }
   }
   return missing;
 }
 
-const undocumented = sourceFiles(`${root}src`).flatMap(missingExamples);
+const undocumented = missingExamples(sourceFiles(`${root}src`));
 if (undocumented.length > 0) {
   stderr.write(`no @example on: ${undocumented.join(', ')}\n`);
   exit(1);

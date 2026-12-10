@@ -68,14 +68,14 @@ async function realSleep(ms: number, signal: AbortSignal | undefined): Promise<v
   }
 }
 
+/** The longest delay `setTimeout` takes: a larger one fires at once, so a longer wait is clamped to this. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 /**
  * The real clock, timers, randomness and key generator.
  *
  * @returns Seams backed by `Date`, `performance`, `setTimeout`, `Math.random` and `crypto.randomUUID`.
  */
-/** The longest delay `setTimeout` takes: a larger one fires at once, so a longer wait is clamped to this. */
-const MAX_TIMER_MS = 2 ** 31 - 1;
-
 export function realSeams(): Seams {
   return {
     now: () => Date.now(),
