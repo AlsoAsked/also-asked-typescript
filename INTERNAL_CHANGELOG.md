@@ -8,6 +8,7 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- The CodeQL workflow (`actions` and `javascript-typescript`), committed when the repo went public.
 - `@example` blocks in the doc comments of every operation, `fromEnv`, `newIdempotencyKey`, `verifyWebhook` (both
   forms), `signWebhookForTesting`, `sampleWebhookBody` and `isAlsoAskedError`.
 - `scripts/run-handlers.ts`, which has the mock server deliver a valid, tampered, stale, empty,
