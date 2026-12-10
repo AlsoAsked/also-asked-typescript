@@ -83,11 +83,10 @@ export function validateTerms(terms: string | readonly string[]): readonly strin
     throw invalidArgument('terms', 'terms must be a string or an ordered array of strings.');
   }
   const list: readonly unknown[] = values;
-  const strings = list.filter((term): term is string => typeof term === 'string');
-  if (strings.length === 0 || strings.length !== list.length) {
+  if (list.length === 0 || !list.every((term): term is string => typeof term === 'string')) {
     throw invalidArgument('terms', 'terms must be a non-empty array of strings.');
   }
-  return strings;
+  return list;
 }
 
 /**
