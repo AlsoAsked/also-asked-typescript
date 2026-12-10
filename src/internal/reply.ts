@@ -78,7 +78,8 @@ function integerHeader(reply: Reply, name: string, pattern: RegExp): number | nu
 const INTEGER_HEADER = /^-?[0-9]+$/u;
 
 /**
- * Builds the response metadata from the headers, never zero-filling a missing value.
+ * Builds the response metadata from the headers; unlike the body's fields, a missing header is left out of the
+ * metadata, never zero-filled.
  *
  * @param reply - The response.
  * @param idempotencyKey - The key the call sent, on searches.

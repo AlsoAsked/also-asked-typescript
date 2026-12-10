@@ -101,13 +101,13 @@ export class BadRequestError extends APIError {}
 
 // @public
 export interface ClientOptions {
-    baseUrl?: string | undefined;
-    environment?: Environment | undefined;
-    httpClient?: typeof fetch | undefined;
-    maxRetries?: number | undefined;
-    maxRetryWait?: number | undefined;
-    requestTimeout?: number | undefined;
-    userAgentSuffix?: string | undefined;
+    readonly baseUrl?: string | undefined;
+    readonly environment?: Environment | undefined;
+    readonly httpClient?: typeof fetch | undefined;
+    readonly maxRetries?: number | undefined;
+    readonly maxRetryWait?: number | undefined;
+    readonly requestTimeout?: number | undefined;
+    readonly userAgentSuffix?: string | undefined;
 }
 
 // @public

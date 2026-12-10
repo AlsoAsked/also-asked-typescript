@@ -1,17 +1,16 @@
 import type { Environment } from './enums.ts';
 import { RateLimitError } from './errors/api.ts';
 import { ConfigurationError } from './errors/base.ts';
-import { type RequestInput, requestSpec, SearchState } from './internal/call.ts';
 import {
-  type ClientConfig,
-  makeConfig,
   validateCoordinates,
   validateIdempotencyKey,
   validateInteger,
   validateSearchId,
   validateTerms,
   validateWaitTimeout,
-} from './internal/config.ts';
+} from './internal/arguments.ts';
+import { type RequestInput, requestSpec, SearchCall, SearchState } from './internal/call.ts';
+import { type ClientConfig, makeConfig } from './internal/config.ts';
 import {
   ITERATE_SEARCHES_COUNT,
   POLL_GAPS,
@@ -163,12 +162,12 @@ export class AlsoAskedClient {
    * ```
    */
   async getAccount(options?: { readonly signal?: AbortSignal | undefined }): Promise<Account> {
-    const { reply, meta, exchange } = await this.#send({
+    const outcome = await this.#send({
       method: 'GET',
       path: '/account',
       signal: options?.signal,
     });
-    return readAccount(this.#errors, exchange, reply, meta);
+    return readAccount(this.#errors, outcome);
   }
 
   /**
@@ -205,13 +204,13 @@ export class AlsoAskedClient {
     if (options?.count !== undefined) {
       query.push(`count=${String(options.count)}`);
     }
-    const { reply, meta, exchange } = await this.#send({
+    const outcome = await this.#send({
       method: 'GET',
       path: '/search',
       query: query.length > 0 ? `?${query.join('&')}` : '',
       signal: options?.signal,
     });
-    return readPage(this.#errors, exchange, reply, meta);
+    return readPage(this.#errors, outcome);
   }
 
   /**
@@ -235,12 +234,12 @@ export class AlsoAskedClient {
     searchId: string,
     options?: { readonly signal?: AbortSignal | undefined },
   ): Promise<Search> {
-    const { reply, meta, exchange } = await this.#send({
+    const outcome = await this.#send({
       method: 'GET',
       path: `/search/${encodeURIComponent(validateSearchId(searchId))}`,
       signal: options?.signal,
     });
-    return readSearch(this.#errors, exchange, reply, meta);
+    return readSearch(this.#errors, outcome);
   }
 
   /**
@@ -311,7 +310,7 @@ export class AlsoAskedClient {
       readonly signal?: AbortSignal | undefined;
     },
   ): Promise<Search> {
-    return await this.#performOrStart(terms, options ?? {}, true);
+    return await this.#performOrStart(terms, options ?? {}, 'perform');
   }
 
   /**
@@ -345,7 +344,7 @@ export class AlsoAskedClient {
       readonly signal?: AbortSignal | undefined;
     },
   ): Promise<Search> {
-    return await this.#performOrStart(terms, options ?? {}, false);
+    return await this.#performOrStart(terms, options ?? {}, 'start');
   }
 
   /**
@@ -376,12 +375,9 @@ export class AlsoAskedClient {
     },
   ): Promise<Search> {
     const valid = validateSearchId(searchId);
-    const state = new SearchState('', { terms: [], options: {} }, this.#seams.now());
-    state.searchId = valid;
-    validateWaitTimeout(options?.waitTimeout);
-    const waitBound = new Bound(options?.waitTimeout ?? WAIT_TIMEOUT, () =>
-      this.#seams.monotonic(),
-    );
+    const waitTimeout = validateWaitTimeout(options?.waitTimeout);
+    const state = SearchState.resume(valid, this.#seams.now());
+    const waitBound = new Bound(waitTimeout ?? WAIT_TIMEOUT, () => this.#seams.monotonic());
     return await this.#wait(valid, state, waitBound, options?.signal, true);
   }
 
@@ -471,8 +467,9 @@ export class AlsoAskedClient {
       readonly waitTimeout?: number | undefined;
       readonly signal?: AbortSignal | undefined;
     },
-    wait: boolean,
+    mode: 'perform' | 'start',
   ): Promise<Search> {
+    const waiting = mode === 'perform';
     const values = validateTerms(terms);
     validateInteger('depth', options.depth);
     const key =
@@ -487,41 +484,43 @@ export class AlsoAskedClient {
       ...(coordinates === undefined ? {} : { coordinates }),
     });
     const seams = this.#seams;
-    const state = new SearchState(key, sent, seams.now());
-    state.asyncFirst = !wait || values.length > 1;
+    const state = SearchState.start(key, sent, seams.now(), !waiting || values.length > 1);
     const monotonic = (): number => seams.monotonic();
     const waitBound = new Bound(waitTimeout ?? WAIT_TIMEOUT, monotonic);
-    const { reply, meta, exchange } = await this.#send({
+    const outcome = await this.#send({
       method: 'POST',
       path: '/search',
       body,
       idempotencyKey: key,
-      searchState: state,
-      asyncDecider: asyncDecider(waitBound),
-      conflictBound: wait ? null : new Bound(START_SEARCH_CONFLICT_BUDGET, monotonic),
+      search: SearchCall.post(
+        state,
+        asyncDecider(waitBound),
+        waiting ? null : new Bound(START_SEARCH_CONFLICT_BUDGET, monotonic),
+      ),
       waitBound,
       signal,
       requestTimeout:
         this.#config.requestTimeout ??
-        (wait && values.length === 1 ? REQUEST_TIMEOUT_SYNC_POST : REQUEST_TIMEOUT_OTHER),
+        (waiting && values.length === 1 ? REQUEST_TIMEOUT_SYNC_POST : REQUEST_TIMEOUT_OTHER),
     });
-    const { search, finished } = startedSearch(this.#errors, exchange, reply, meta, state, wait);
+    const { search, finished } = startedSearch(this.#errors, outcome, state, waiting);
     if (finished) {
       return search;
     }
     return await this.#wait(search.id, state, waitBound, signal, false);
   }
 
+  /** Polls a search the state knows until it is complete; the first poll comes at once or after the first gap. */
   async #wait(
     searchId: string,
     state: SearchState,
     waitBound: Bound,
     signal: AbortSignal | undefined,
-    immediate: boolean,
+    pollFirstAtOnce: boolean,
   ): Promise<Search> {
     const seams = this.#seams;
     let pollIndex = 0;
-    let first = immediate;
+    let first = pollFirstAtOnce;
     let completed: Search | null = null;
     while (completed === null) {
       let gap = 0;
@@ -536,18 +535,16 @@ export class AlsoAskedClient {
         throw waitTimedOut(state, searchId);
       }
       const configured = this.#config.requestTimeout ?? REQUEST_TIMEOUT_OTHER;
-      const { reply, meta, exchange } = await this.#send({
+      const outcome = await this.#send({
         method: 'GET',
         path: `/search/${encodeURIComponent(searchId)}`,
         requestTimeout: Math.min(configured, waitBound.remaining()),
-        searchState: state,
-        searchId,
-        idempotencyKey: state.idempotencyKey === '' ? null : state.idempotencyKey,
-        poll: true,
+        search: SearchCall.pollOf(state),
+        idempotencyKey: state.idempotencyKey,
         waitBound,
         signal,
       });
-      completed = polledSearch(this.#errors, exchange, reply, meta, state);
+      completed = polledSearch(this.#errors, outcome, state);
     }
     return completed;
   }

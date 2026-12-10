@@ -1,3 +1,6 @@
+export const LIVE_BASE_URL = 'https://alsoaskedapi.com/v1.1';
+export const SANDBOX_BASE_URL = 'https://sandbox.alsoaskedapi.com/v1.1';
+
 /** The SDK's defaults, in milliseconds, matching `conformance/contract/defaults.json`. */
 export const REQUEST_TIMEOUT_SYNC_POST = 130_000;
 export const REQUEST_TIMEOUT_OTHER = 30_000;
@@ -25,6 +28,7 @@ export const RETRY_AFTER_JITTER = 1000;
 
 /**
  * The defaults the conformance construction check compares with `defaults.json`, in seconds.
+ * Internal: only tests import it, and the package entry points don't export it.
  *
  * @returns The defaults keyed by their contract names.
  */

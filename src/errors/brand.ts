@@ -33,9 +33,14 @@ function hasInstance(this: object, value: unknown): boolean {
 
 /**
  * Records an error class's brand, `Symbol.for("alsoasked.<name>")`, and gives the class its own static
- * `Symbol.hasInstance`. The name is passed as a string because bundlers may rename classes.
+ * `Symbol.hasInstance`. The name is passed as a string because bundlers may rename classes; `retryable` is the
+ * default of the class's errors.
  */
-function brand(errorClass: object, name: string, retryable: boolean): void {
+function brand(
+  errorClass: object,
+  name: string,
+  { retryable = false }: { readonly retryable?: boolean } = {},
+): void {
   registry.set(errorClass, { name, brand: Symbol.for(`alsoasked.${name}`), retryable });
   Object.defineProperty(errorClass, Symbol.hasInstance, { value: hasInstance });
 }

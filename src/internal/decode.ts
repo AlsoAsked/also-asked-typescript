@@ -106,6 +106,8 @@ function searchFields(data: JsonObject, id: string): SearchFields {
     deleted: asBoolean(data['deleted']) === true,
     depth: asInteger(data['depth']),
     cached: asBoolean(data['cached']),
+    // A 2xx never fails on a missing field other than `id` (CONTRACT.md, Responses and Decoding): a missing
+    // date decodes to the epoch, and a missing count to zero.
     createdAt: asDate(data['created_at']) ?? EPOCH,
     updatedAt: asDate(data['updated_at']) ?? EPOCH,
     cachedAt: asDate(data['cached_at']),
@@ -171,6 +173,7 @@ export function decodeAccount(wire: unknown, meta: ResponseMeta): AccountModel {
       name: asText(data['name']),
       email: asText(data['email']),
       planType: asText(data['plan_type']),
+      // Zero and the epoch are the contract's values for a missing field (CONTRACT.md, Decoding).
       credits: asInteger(data['credits']) ?? 0,
       planCredits: asInteger(data['web_credits']) ?? 0,
       payAsYouGoCredits: asInteger(data['api_credits']) ?? 0,

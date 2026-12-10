@@ -19,7 +19,7 @@ import {
 } from '../errors/search.ts';
 import { UnexpectedResponseError } from '../errors/transport.ts';
 import type { RateLimit, ResponseMeta, Search } from '../models.ts';
-import type { SearchState } from './call.ts';
+import type { PendingPost } from './call.ts';
 import { IDEMPOTENCY_KEY_RETENTION } from './defaults.ts';
 import { makeError } from './make-error.ts';
 import {
@@ -46,7 +46,7 @@ export function metaFields(meta: ResponseMeta | null): {
 
 /** Builds the error for a POST whose outcome is unknown. */
 export function outcomeUnknownError(
-  state: SearchState,
+  { state, key }: PendingPost,
   input: {
     readonly attempts: number;
     readonly identity: RequestIdentity;
@@ -58,14 +58,14 @@ export function outcomeUnknownError(
   return makeError(
     SearchOutcomeUnknownError,
     outcomeUnknownMessage({
-      key: state.idempotencyKey,
+      key,
       firstSentAt: state.firstSentAt,
       conflict: state.conflictBudgetExhausted,
       attempts: input.attempts,
       identity: input.identity,
     }),
     {
-      idempotencyKey: state.idempotencyKey,
+      idempotencyKey: key,
       searchInputs: state.searchInputs,
       firstSentAt: new Date(state.firstSentAt),
       retryBefore: new Date(state.firstSentAt + IDEMPOTENCY_KEY_RETENTION),

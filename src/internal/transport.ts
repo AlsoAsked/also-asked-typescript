@@ -1,9 +1,11 @@
+import { concatBytes } from './bytes.ts';
 import type { Exchange } from './call.ts';
 import type { ClientConfig } from './config.ts';
 import { REQUEST_TIMEOUT_OTHER } from './defaults.ts';
+import { endsBeforeJsonDoes } from './json-scan.ts';
 import { Reply } from './reply.ts';
 import type { Seams } from './seams.ts';
-import { abortReason } from './seams.ts';
+import { abortReason, raceAbort } from './seams.ts';
 
 /** The reason an attempt's own timer aborted it: the time to headers or the body inactivity limit passed. */
 class AttemptTimeout extends Error {
@@ -13,104 +15,32 @@ class AttemptTimeout extends Error {
   }
 }
 
-/** What one attempt produced: a response, or a failure to get a whole one. */
-export interface Sent {
-  /** The response, or the headers of a response whose body failed to arrive; null when nothing arrived. */
-  readonly reply: Reply | null;
-  /** Whether the attempt's own timer ended it. */
-  readonly timedOut: boolean;
-  /** Why no whole response arrived; null when `reply` is whole. */
-  readonly error: unknown;
+/** What every attempt records: when it was sent and the time to headers it was given. */
+interface AttemptFacts {
   readonly sentAt: number;
   /** The attempt's time to headers, in milliseconds. */
   readonly timeout: number;
 }
 
-async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  let onAbort: (() => void) | undefined;
-  const aborted = new Promise<never>((_resolve, reject) => {
-    if (signal.aborted) {
-      reject(abortReason(signal));
-      return;
-    }
-    onAbort = () => {
-      reject(abortReason(signal));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-  try {
-    return await Promise.race([promise, aborted]);
-  } finally {
-    if (onAbort !== undefined) {
-      signal.removeEventListener('abort', onAbort);
-    }
-  }
-}
-
-function concat(chunks: readonly Uint8Array[]): Uint8Array {
-  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return out;
-}
-
-const SPACE = 0x20;
-const NEWLINE = 0x0a;
-const RETURN = 0x0d;
-const TAB = 0x09;
-const QUOTE = 0x22;
-const BACKSLASH = 0x5c;
-const OPEN_BRACE = 0x7b;
-const CLOSE_BRACE = 0x7d;
-const OPEN_BRACKET = 0x5b;
-const CLOSE_BRACKET = 0x5d;
-
-function isWhitespace(byte: number | undefined): boolean {
-  return byte === SPACE || byte === NEWLINE || byte === RETURN || byte === TAB;
+/** An attempt that got no whole response, and why. */
+interface Failure {
+  readonly error: unknown;
+  /** Whether the attempt's own timer ended it. */
+  readonly timedOut: boolean;
 }
 
 /**
- * Whether a body starts like a JSON object or array and ends before that document closes: a scan of its
- * brackets and strings, with no allocation, so a body cut off anywhere inside the document is found.
+ * What one attempt produced: a whole response, the headers of one whose body failed to arrive, or nothing.
  */
-function endsBeforeJsonDoes(body: Uint8Array): boolean {
-  let start = 0;
-  while (start < body.length && isWhitespace(body[start])) {
-    start += 1;
-  }
-  if (body[start] !== OPEN_BRACE && body[start] !== OPEN_BRACKET) {
-    return false;
-  }
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let index = start; index < body.length; index += 1) {
-    const byte = body[index];
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (byte === BACKSLASH) {
-        escaped = true;
-      } else if (byte === QUOTE) {
-        inString = false;
-      }
-    } else if (byte === QUOTE) {
-      inString = true;
-    } else if (byte === OPEN_BRACE || byte === OPEN_BRACKET) {
-      depth += 1;
-    } else if (byte === CLOSE_BRACE || byte === CLOSE_BRACKET) {
-      depth -= 1;
-      if (depth === 0) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
+export type Sent = AttemptFacts &
+  (
+    | { readonly kind: 'whole'; readonly reply: Reply }
+    | ({ readonly kind: 'partial'; readonly reply: Reply } & Failure)
+    | ({ readonly kind: 'none' } & Failure)
+  );
+
+/** An attempt that got no whole response. */
+export type FailedSent = Exclude<Sent, { readonly kind: 'whole' }>;
 
 /** Sends one attempt of a request over a `fetch` and reads its whole body, under the attempt's own timers. */
 export class Transport {
@@ -130,8 +60,8 @@ export class Transport {
    */
   async attempt(exchange: Exchange): Promise<Sent> {
     const { spec } = exchange;
-    const { body, timeout } = this.#sendEffect(exchange);
-    const sentAt = this.#seams.now();
+    const { body, timeout } = this.#prepare(exchange);
+    const facts: AttemptFacts = { sentAt: this.#seams.now(), timeout };
     this.#seams.onAttempt?.(timeout);
     const controller = new AbortController();
     const signal =
@@ -144,7 +74,7 @@ export class Transport {
     let response: Response;
     try {
       const send = this.#config.httpClient ?? fetch;
-      response = await abortable(
+      response = await raceAbort(
         send(this.#config.baseUrl + spec.path + spec.query, {
           method: spec.method,
           headers: this.#headers(exchange, body !== null),
@@ -155,40 +85,38 @@ export class Transport {
         signal,
       );
     } catch (error) {
-      return this.#failure(exchange, error, { sentAt, timeout, response: null });
+      return this.#failedAttempt(exchange, error, facts, null);
     } finally {
       cancelHeaderTimer();
     }
     try {
       const reply = await this.#readReply(exchange, response, signal, controller);
-      return { reply, timedOut: false, error: null, sentAt, timeout };
+      return { kind: 'whole', reply, ...facts };
     } catch (error) {
-      return this.#failure(exchange, error, { sentAt, timeout, response });
+      return this.#failedAttempt(exchange, error, facts, response);
     }
   }
 
-  #sendEffect(exchange: Exchange): { readonly body: string | null; readonly timeout: number } {
+  /** Returns the body to send and the time to headers: shortened to the wait bound, and for an async POST. */
+  #prepare(exchange: Exchange): { readonly body: string | null; readonly timeout: number } {
     const { spec } = exchange;
-    const remaining = spec.waitBound?.remaining() ?? null;
-    let timeout =
-      remaining === null ? spec.requestTimeout : Math.min(spec.requestTimeout, remaining);
-    timeout = Math.max(1, timeout);
-    let body: Readonly<Record<string, unknown>> | null = spec.body;
-    const state = spec.searchState;
-    if (exchange.isPost && state !== null) {
-      let asyncValue = state.asyncRetry || state.asyncFirst;
-      if (spec.asyncDecider !== null && !asyncValue) {
-        asyncValue = spec.asyncDecider(timeout);
-      }
-      body = { ...body, async: asyncValue };
-      if (asyncValue && spec.timeoutIsDefault) {
-        timeout = Math.min(timeout, REQUEST_TIMEOUT_OTHER);
-      }
+    const remaining = spec.waitBound?.remaining();
+    let timeout = Math.max(
+      1,
+      remaining === undefined ? spec.requestTimeout : Math.min(spec.requestTimeout, remaining),
+    );
+    if (!exchange.isPost || spec.search === null) {
+      return { body: spec.body === null ? null : JSON.stringify(spec.body), timeout };
     }
-    return { body: body === null ? null : JSON.stringify(body), timeout };
+    const asynchronous = spec.search.wantsAsync(timeout);
+    if (asynchronous && spec.timeoutIsDefault) {
+      timeout = Math.min(timeout, REQUEST_TIMEOUT_OTHER);
+    }
+    return { body: JSON.stringify({ ...spec.body, async: asynchronous }), timeout };
   }
 
   #headers(exchange: Exchange, hasBody: boolean): Record<string, string> {
+    // Built from entries because header names aren't camelCase, which the naming rule checks in literals.
     const headers: Record<string, string> = Object.fromEntries([
       ['Accept', 'application/json'],
       ['User-Agent', this.#config.userAgent],
@@ -204,25 +132,31 @@ export class Transport {
     return headers;
   }
 
-  #failure(
+  /**
+   * Describes an attempt that got no whole response, or rethrows the abort when the caller's own signal ended
+   * it: that is the caller's decision, not a failure to retry.
+   */
+  #failedAttempt(
     exchange: Exchange,
     error: unknown,
-    context: {
-      readonly sentAt: number;
-      readonly timeout: number;
-      readonly response: Response | null;
-    },
-  ): Sent {
+    facts: AttemptFacts,
+    response: Response | null,
+  ): FailedSent {
     const { signal } = exchange.spec;
     if (signal?.aborted === true) {
       throw abortReason(signal);
     }
-    const { response, sentAt, timeout } = context;
-    const partial =
-      response === null
-        ? null
-        : new Reply(response.status, this.#pairs(response), new Uint8Array(0), this.#seams.now());
-    return { reply: partial, timedOut: error instanceof AttemptTimeout, error, sentAt, timeout };
+    const failure: Failure = { error, timedOut: error instanceof AttemptTimeout };
+    if (response === null) {
+      return { kind: 'none', ...failure, ...facts };
+    }
+    const reply = new Reply(
+      response.status,
+      this.#pairs(response),
+      new Uint8Array(0),
+      this.#seams.now(),
+    );
+    return { kind: 'partial', reply, ...failure, ...facts };
   }
 
   #pairs(response: Response): readonly (readonly [string, string])[] {
@@ -233,6 +167,46 @@ export class Transport {
     return pairs;
   }
 
+  /** Reads the whole body, each read under the body inactivity limit and the wait bound. */
+  async #readBody(
+    exchange: Exchange,
+    response: Response,
+    signal: AbortSignal,
+    controller: AbortController,
+  ): Promise<Uint8Array> {
+    const reader = response.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    if (reader === undefined) {
+      return new Uint8Array(0);
+    }
+    let finished = false;
+    while (!finished) {
+      const left = exchange.spec.waitBound?.remaining();
+      const limit = Math.max(
+        1,
+        left === undefined
+          ? this.#seams.bodyInactivityLimit
+          : Math.min(this.#seams.bodyInactivityLimit, left),
+      );
+      const cancelTimer = this.#seams.setTimer(limit, () => {
+        controller.abort(new AttemptTimeout());
+      });
+      try {
+        const { done, value } = await raceAbort(reader.read(), signal);
+        finished = done;
+        if (!done) {
+          chunks.push(value);
+        }
+      } catch (error) {
+        await reader.cancel().catch(() => undefined);
+        throw error;
+      } finally {
+        cancelTimer();
+      }
+    }
+    return concatBytes(chunks);
+  }
+
   async #readReply(
     exchange: Exchange,
     response: Response,
@@ -240,36 +214,7 @@ export class Transport {
     controller: AbortController,
   ): Promise<Reply> {
     const headers = this.#pairs(response);
-    const reader = response.body?.getReader();
-    const chunks: Uint8Array[] = [];
-    if (reader !== undefined) {
-      let finished = false;
-      while (!finished) {
-        const left = exchange.spec.waitBound?.remaining();
-        const limit = Math.max(
-          1,
-          left === undefined
-            ? this.#seams.bodyInactivityLimit
-            : Math.min(this.#seams.bodyInactivityLimit, left),
-        );
-        const cancelTimer = this.#seams.setTimer(limit, () => {
-          controller.abort(new AttemptTimeout());
-        });
-        try {
-          const { done, value } = await abortable(reader.read(), signal);
-          finished = done;
-          if (!done) {
-            chunks.push(value);
-          }
-        } catch (error) {
-          await reader.cancel().catch(() => undefined);
-          throw error;
-        } finally {
-          cancelTimer();
-        }
-      }
-    }
-    const body = concat(chunks);
+    const body = await this.#readBody(exchange, response, signal, controller);
     // `fetch` decodes the Content-Encoding itself and doesn't say when a compressed stream ended early, so a
     // compressed 2xx body that starts like a JSON document and stops before one can end counts as a cut-off
     // transfer. Any other compressed body is a complete response the decoder judges.
@@ -281,11 +226,12 @@ export class Transport {
       encoding.toLowerCase() !== 'identity' &&
       endsBeforeJsonDoes(body)
     ) {
+      // The error `fetch` itself raises for a body cut off mid-stream, so the caller sees the same failure.
       throw new TypeError('terminated', { cause: new Error('the compressed body ended early') });
     }
     if (response.redirected) {
       // An injected `fetch` that followed a redirect: the answer came from another host, so it counts as the
-      // redirect it was and never as the API's own response.
+      // redirect it was (a 302 with the final URL as its Location) and never as the API's own response.
       return new Reply(
         302,
         [...headers, ['location', response.url]],
