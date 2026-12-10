@@ -126,6 +126,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: true
+          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -180,6 +181,10 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: node scripts/check-package.ts dist/alsoasked-"${TAG#v}".tgz --tag "$TAG"
+      - name: API-break check against the previous tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/api-break.ts --tag "$TAG"
       - name: Install the built tarball into the packaging test
         run: |
           mkdir -p .cache/package
