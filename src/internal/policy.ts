@@ -89,7 +89,7 @@ export function classify(input: Classification, draw: () => number): Action {
   if (status >= 300 && status < 400) {
     return { kind: 'raise' };
   }
-  if (status === 409 && input.isPost) {
+  if (status === 409 && input.isPost && input.typedStatus === 'idempotency_key_in_progress') {
     const raw =
       Math.max(input.retryAfter ?? 0, CONFLICT_MINIMUM_WAIT) * 2 ** (input.conflictAttempt - 1);
     return {

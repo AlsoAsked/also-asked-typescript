@@ -128,6 +128,10 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Fixed
 
+- A 409 on `POST /search` is waited out as the idempotency conflict only when its JSON `status` is
+  `idempotency_key_in_progress`; any other 409 (HTML, no `status`, another `status`) is never retried and ends in
+  `ApiError` 409, or in `SearchOutcomeUnknownError` with the generic message after an earlier ambiguous attempt
+  (`contract-v1.1.15`).
 - `SearchOutcomeUnknownError.cause` is again the last response's own error (`ServerError`, `UnexpectedResponseError`
   and so on); only a transport error from an injected `fetch` is copied down to its name, message and code.
   `verifyWebhook` accepts a `Uint8Array` made in another realm.
