@@ -160,14 +160,7 @@ export function validateWaitTimeout(waitTimeout: number | undefined): void {
   }
 }
 
-/**
- * Validates the constructor arguments and resolves the environment and base URL.
- *
- * @param apiKey - The API key.
- * @param options - The client options.
- * @returns The configuration.
- * @throws {@link ConfigurationError} for a bad key, option or environment.
- */
+/** Throws a {@link ConfigurationError} for an empty key or one with whitespace or non-ASCII characters. */
 function checkApiKey(apiKey: string): void {
   if (typeof apiKey !== 'string' || apiKey === '') {
     throw configurationError('The API key is empty.');

@@ -1,6 +1,6 @@
 /**
  * Decodes the generated 1,000-term depth-3 body through the packed tarball and reports peak memory and time
- * (contract).
+ * (CONTRACT.md: Large bodies).
  *
  * Usage: node scripts/memory-budget.ts   (after `mise run pack`, which installs the tarball into tests/package)
  *

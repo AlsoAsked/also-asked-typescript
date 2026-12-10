@@ -140,7 +140,7 @@ async function verifyBytes(
   if (Math.abs(now() - Number(timestamp)) > WEBHOOK_TOLERANCE_SECONDS) {
     throw verificationError(
       WebhookVerificationReason.TIMESTAMP_OUTSIDE_TOLERANCE,
-      'The webhook is authentic but its timestamp is more than 300 seconds old or ahead.',
+      `The webhook is authentic but its timestamp is more than ${String(WEBHOOK_TOLERANCE_SECONDS)} seconds old or ahead.`,
     );
   }
   try {

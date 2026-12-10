@@ -93,9 +93,6 @@ export class RetryLoop {
   }
 
   #finish(exchange: Exchange, reply: Reply): Outcome {
-    reply.requestIds = [...exchange.requestIds];
-    reply.rayIds = [...exchange.rayIds];
-    reply.attempts = exchange.attemptNumber;
     this.#rememberIdentity(exchange);
     return { reply, meta: metaOf(reply, exchange.spec.idempotencyKey), exchange };
   }
