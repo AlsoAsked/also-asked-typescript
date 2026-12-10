@@ -10,8 +10,13 @@ export function readEnvironment(name: string): string | undefined {
   const globals: Readonly<Record<string, unknown>> = globalThis;
   const processLike = globals['process'];
   if (isRecord(processLike) && isRecord(processLike['env'])) {
-    const value = processLike['env'][name];
-    return typeof value === 'string' ? value : undefined;
+    try {
+      const value = processLike['env'][name];
+      return typeof value === 'string' ? value : undefined;
+    } catch {
+      // Deno 2 has a `process` global whose `env` throws without `--allow-env`; the variable counts as unset.
+      return undefined;
+    }
   }
   const deno = globals['Deno'];
   if (isRecord(deno) && isRecord(deno['env']) && typeof deno['env']['get'] === 'function') {

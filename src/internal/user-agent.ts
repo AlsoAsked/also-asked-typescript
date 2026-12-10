@@ -33,7 +33,7 @@ function runtimeToken(): string {
   if (node !== undefined) {
     return `node/${node}`;
   }
-  return 'workers/unknown';
+  return 'unknown/unknown';
 }
 
 /**

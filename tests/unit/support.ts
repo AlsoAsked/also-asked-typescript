@@ -63,6 +63,7 @@ export const RUNNING = { ...SEARCH, status: 'running', queries: null };
 export function scripted(
   steps: readonly Step[],
   options: ClientOptions = {},
+  seamOverrides?: (clock: VirtualClock) => Partial<Seams>,
 ): {
   readonly client: AlsoAskedClient;
   readonly clock: VirtualClock;
@@ -137,7 +138,7 @@ export function scripted(
     },
   };
   const client = withSeams(
-    seams,
+    { ...seams, ...seamOverrides?.(clock) },
     () => new AlsoAskedClient(SANDBOX_KEY, { httpClient: fetchStep, ...options }),
   );
   return { client, clock, requests, keys };

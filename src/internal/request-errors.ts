@@ -175,11 +175,6 @@ export class RequestErrors {
     this.#now = now;
   }
 
-  /** Returns the identity of the request a response answered. */
-  identityOf(reply: Reply, exchange: Exchange): RequestIdentity {
-    return { ...exchange.identity(), lastResponseAt: reply.arrivedAt };
-  }
-
   /** Returns the parsed Retry-After, in milliseconds. */
   retryAfter(reply: Reply): number | null {
     return parseRetryAfter(reply, this.#now());
@@ -194,7 +189,7 @@ export class RequestErrors {
    */
   errorFor(reply: Reply, exchange: Exchange): Error {
     const { spec } = exchange;
-    let identity = this.identityOf(reply, exchange);
+    let identity = exchange.identity();
     const pending = exchange.ambiguousPost;
     if (reply.isRedirect) {
       const redirect = this.unexpected(reply, exchange, { identity });
@@ -260,7 +255,7 @@ export class RequestErrors {
     } = {},
   ): UnexpectedResponseError {
     const { spec } = exchange;
-    const identity = detail.identity ?? this.identityOf(reply, exchange);
+    const identity = detail.identity ?? exchange.identity();
     const message = reply.isRedirect
       ? redirectMessage(reply.header('Location'), identity)
       : decodeFailureMessage(reply.status, identity, detail.resendKey ?? null);
@@ -297,7 +292,9 @@ export class RequestErrors {
         key: spec.idempotencyKey,
         lastSearch: state?.lastSearch ?? null,
         identity: exchange.attemptNumber > 0 ? exchange.identity() : null,
-        meta: meta ?? state?.lastMeta ?? null,
+        // Before this request's first attempt the last response is the previous request's; after one, a request
+        // that got no response carries none.
+        meta: exchange.attemptNumber > 0 ? meta : (state?.lastMeta ?? null),
         retryAfter: reply === null ? null : this.retryAfter(reply),
       });
     }

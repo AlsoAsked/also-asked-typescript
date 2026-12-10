@@ -7,7 +7,6 @@ import { userAgent } from './user-agent.ts';
 
 const UNRECOGNISED_PREFIX = "The API key's prefix isn't recognised; pass baseUrl to use it.";
 const LOOPBACK_V4 = /^127(?:\.\d{1,3}){3}$/u;
-const LOOPBACK_V6 = /^0*:0*:0*:0*:0*:0*:0*:0*1$/u;
 const URL_DELIMITER = /[/?#]/u;
 const CONTROL_PATTERN = /\p{Cc}/u;
 const SPACE_OR_CONTROL_PATTERN = /[\s\p{Cc}]/u;
@@ -32,7 +31,7 @@ function configurationError(message: string): ConfigurationError {
 
 function isLoopback(host: string): boolean {
   const bare = host.startsWith('[') ? host.slice(1, -1) : host;
-  return bare === 'localhost' || bare === '::1' || LOOPBACK_V4.test(bare) || LOOPBACK_V6.test(bare);
+  return bare === 'localhost' || bare === '::1' || LOOPBACK_V4.test(bare);
 }
 
 /**
@@ -69,6 +68,9 @@ function validateBaseUrl(baseUrl: string): string {
   if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.hostname === '') {
     throw configurationError('The base URL must be an https URL, except to a loopback host.');
   }
+  if (candidate.includes('?') || candidate.includes('#')) {
+    throw configurationError('The base URL must not have a query or a fragment.');
+  }
   if (hasEmptyPath(candidate)) {
     throw configurationError(
       `The base URL ${candidate} has no path. Include the API version, for example ${LIVE_BASE_URL}.`,
@@ -90,12 +92,23 @@ function inferEnvironment(apiKey: string): Environment | null {
   return null;
 }
 
-function validateNonNegative(name: string, value: number | undefined): number | undefined {
+function validateMilliseconds(
+  name: string,
+  value: number | undefined,
+  minimum: 'zero' | 'above zero',
+): number | undefined {
   if (value === undefined) {
     return undefined;
   }
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    throw configurationError(`${name} must be a finite number of milliseconds, at least zero.`);
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value < 0 ||
+    (minimum === 'above zero' && value === 0)
+  ) {
+    throw configurationError(
+      `${name} must be a finite number of milliseconds, ${minimum === 'zero' ? 'at least zero' : 'above zero'}.`,
+    );
   }
   return value;
 }
@@ -150,8 +163,13 @@ function resolveEnvironment(apiKey: string, options: ClientOptions): Environment
  */
 export function makeConfig(apiKey: string, options: ClientOptions): ClientConfig {
   validateApiKey(apiKey);
-  const requestTimeout = validateNonNegative('requestTimeout', options.requestTimeout);
-  const maxRetryWait = validateNonNegative('maxRetryWait', options.maxRetryWait) ?? MAX_RETRY_WAIT;
+  const requestTimeout = validateMilliseconds(
+    'requestTimeout',
+    options.requestTimeout,
+    'above zero',
+  );
+  const maxRetryWait =
+    validateMilliseconds('maxRetryWait', options.maxRetryWait, 'zero') ?? MAX_RETRY_WAIT;
   const maxRetries = options.maxRetries ?? MAX_RETRIES;
   if (!Number.isInteger(maxRetries) || maxRetries < 0) {
     throw configurationError('maxRetries must be a non-negative integer.');

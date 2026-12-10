@@ -50,7 +50,8 @@ export class APIConnectionError extends AlsoAskedError {
 }
 
 /**
- * `requestTimeout`, the body inactivity limit or the `signal` expired with no response.
+ * `requestTimeout` or the body inactivity limit expired with no response, or a `waitTimeout` ended a call that had
+ * none. A caller's own `signal` rejects with the signal's reason instead.
  *
  * @public
  */

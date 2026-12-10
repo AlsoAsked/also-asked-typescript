@@ -2,6 +2,7 @@ import type { Environment } from './enums.ts';
 import { RateLimitError } from './errors/api.ts';
 import { ConfigurationError } from './errors/base.ts';
 import {
+  rejectNullInputs,
   validateCoordinates,
   validateIdempotencyKey,
   validateInteger,
@@ -22,7 +23,7 @@ import {
 } from './internal/defaults.ts';
 import { readEnvironment } from './internal/environment.ts';
 import { makeError, setFields } from './internal/make-error.ts';
-import { Bound } from './internal/policy.ts';
+import { Bound, boundedDelay } from './internal/policy.ts';
 import { RequestErrors } from './internal/request-errors.ts';
 import { RetryLoop } from './internal/retry-loop.ts';
 import { realSeams, type Seams } from './internal/seams.ts';
@@ -398,7 +399,7 @@ export class AlsoAskedClient {
    * }
    * ```
    */
-  async *iterateSearches(options?: {
+  iterateSearches(options?: {
     /** The page to start from; default 1. */
     readonly page?: number | undefined;
     /** Searches per request, 1 to 100; default 100. */
@@ -407,15 +408,24 @@ export class AlsoAskedClient {
     readonly signal?: AbortSignal | undefined;
   }): AsyncIterableIterator<SearchSummary> {
     const count = options?.count ?? ITERATE_SEARCHES_COUNT;
-    let page = options?.page ?? 1;
+    const page = options?.page ?? 1;
     validateInteger('page', page);
     validateInteger('count', count);
+    return this.#walkSearches(page, count, options?.signal);
+  }
+
+  async *#walkSearches(
+    firstPage: number,
+    count: number,
+    signal: AbortSignal | undefined,
+  ): AsyncIterableIterator<SearchSummary> {
+    let page = firstPage;
     const seen = new Set<string>();
     let more = true;
     while (more) {
       let result: SearchPage;
       try {
-        result = await this.listSearches({ page, count, signal: options?.signal });
+        result = await this.listSearches({ page, count, signal });
       } catch (error) {
         if (error instanceof RateLimitError && error.page === undefined) {
           setFields(error, { page });
@@ -470,6 +480,7 @@ export class AlsoAskedClient {
     mode: 'perform' | 'start',
   ): Promise<Search> {
     const waiting = mode === 'perform';
+    rejectNullInputs(options);
     const values = validateTerms(terms);
     validateInteger('depth', options.depth);
     const key =
@@ -478,7 +489,8 @@ export class AlsoAskedClient {
         : validateIdempotencyKey(options.idempotencyKey);
     const coordinates = validateCoordinates(options.coordinates);
     const { signal, waitTimeout, ...inputs } = options;
-    validateWaitTimeout(waitTimeout);
+    // Only a call that waits has a wait timeout; `startSearch` ignores one passed from JavaScript.
+    const waitLimit = waiting ? validateWaitTimeout(waitTimeout) : undefined;
     const { body, inputs: sent } = searchBody(values, {
       ...inputs,
       ...(coordinates === undefined ? {} : { coordinates }),
@@ -486,7 +498,7 @@ export class AlsoAskedClient {
     const seams = this.#seams;
     const state = SearchState.start(key, sent, seams.now(), !waiting || values.length > 1);
     const monotonic = (): number => seams.monotonic();
-    const waitBound = new Bound(waitTimeout ?? WAIT_TIMEOUT, monotonic);
+    const waitBound = new Bound(waitLimit ?? WAIT_TIMEOUT, monotonic);
     const outcome = await this.#send({
       method: 'POST',
       path: '/search',
@@ -530,8 +542,9 @@ export class AlsoAskedClient {
         gap = POLL_GAPS[pollIndex] ?? POLL_INTERVAL;
         pollIndex += 1;
       }
-      await seams.sleep(Math.min(gap, waitBound.remaining()), signal);
-      if (waitBound.expired()) {
+      const { sleep, cut } = boundedDelay(gap, [waitBound]);
+      await seams.sleep(sleep, signal);
+      if (cut) {
         throw waitTimedOut(state, searchId);
       }
       const configured = this.#config.requestTimeout ?? REQUEST_TIMEOUT_OTHER;

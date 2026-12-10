@@ -179,3 +179,27 @@ describe('v1 webhook bodies', () => {
     }
   });
 });
+
+describe('webhook argument mistakes', () => {
+  it('reports an unset signing key as a configuration problem, whatever the form', async () => {
+    const body = sampleWebhookBody();
+    const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
+    await expect(verifyWebhook(body, headers, undefined as never)).rejects.toBeInstanceOf(
+      ConfigurationError,
+    );
+    const request = new Request('https://example.com/hook', { method: 'POST', headers, body });
+    await expect(verifyWebhook(request, undefined as never)).rejects.toBeInstanceOf(
+      ConfigurationError,
+    );
+  });
+
+  it('names missing headers and an ArrayBuffer body', async () => {
+    const body = sampleWebhookBody();
+    await expect(verifyWebhook(body, undefined as never, WEBHOOK_KEY)).rejects.toMatchObject({
+      argument: 'headers',
+    });
+    await expect(verifyWebhook(body.buffer as never, {}, WEBHOOK_KEY)).rejects.toThrow(
+      'new Uint8Array(buffer)',
+    );
+  });
+});

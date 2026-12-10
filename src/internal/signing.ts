@@ -9,10 +9,10 @@ export const TIMESTAMP_HEADER = 'X-AlsoAsked-Timestamp';
 /**
  * Checks that a webhook signing key can be used: a string with no leading or trailing whitespace.
  *
- * @param signingKey - The key to check.
+ * @param signingKey - The key to check, which a JavaScript caller may have left unset.
  * @throws {@link ConfigurationError} for a blank key, or one with whitespace around it.
  */
-export function validateSigningKey(signingKey: string): void {
+export function validateSigningKey(signingKey: unknown): asserts signingKey is string {
   if (typeof signingKey !== 'string' || signingKey === '' || signingKey.trim() !== signingKey) {
     throw makeError(
       ConfigurationError,

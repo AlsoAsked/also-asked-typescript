@@ -24,7 +24,6 @@ export class SearchState {
   readonly asyncFirst: boolean;
   #searchId: string | null;
   #ambiguous = false;
-  #asyncRetry = false;
   #conflictBudgetExhausted = false;
   #replayed = false;
   #lastSearch: Search | null = null;
@@ -79,10 +78,6 @@ export class SearchState {
     return this.#replayed;
   }
 
-  get asyncRetry(): boolean {
-    return this.#asyncRetry;
-  }
-
   get lastSearch(): Search | null {
     return this.#lastSearch;
   }
@@ -97,13 +92,6 @@ export class SearchState {
 
   markAmbiguous(): void {
     this.#ambiguous = true;
-  }
-
-  /** Switches the retried POST to `async: true`, once its outcome is unknown. */
-  retryAsync(): void {
-    if (this.#ambiguous) {
-      this.#asyncRetry = true;
-    }
   }
 
   exhaustConflictBudget(): void {
@@ -125,6 +113,7 @@ export class SearchState {
   started(search: Search, meta: ResponseMeta): void {
     this.#searchId = search.id;
     this.#lastSearch = search;
+    this.#lastMeta = meta;
     this.#replayed = meta.replayed;
   }
 
@@ -180,7 +169,7 @@ export class SearchCall {
   wantsAsync(timeToHeaders: number): boolean {
     return (
       this.state.asyncFirst ||
-      this.state.asyncRetry ||
+      this.state.ambiguous ||
       (this.#asyncDecider?.(timeToHeaders) ?? false)
     );
   }
@@ -259,7 +248,8 @@ export class Exchange {
   attemptNumber = 0;
   retryNumber = 0;
   conflictAttempt = 0;
-  lastFailureRetryable = false;
+  /** Whether any earlier attempt ended with an unknown outcome: no response, a 5xx or a 409. */
+  sawUncertainFailure = false;
   lastAttemptAt: number | null = null;
   lastResponseAt: number | null = null;
 
@@ -335,13 +325,6 @@ export class Exchange {
   markAmbiguous(): void {
     if (this.isPost) {
       this.searchState?.markAmbiguous();
-    }
-  }
-
-  /** Switches a retried POST to `async: true` once the outcome is unknown. */
-  markAsync(): void {
-    if (this.isPost) {
-      this.searchState?.retryAsync();
     }
   }
 }
