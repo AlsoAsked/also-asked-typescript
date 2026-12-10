@@ -36,6 +36,16 @@ describe('configuration', () => {
     }
   });
 
+  it('refuses a base URL with a query or fragment and a requestTimeout of zero', () => {
+    for (const options of [
+      { baseUrl: 'https://example.com/v1.1?tenant=a' },
+      { baseUrl: 'https://example.com/v1.1#top' },
+      { requestTimeout: 0 },
+    ]) {
+      expect(() => new AlsoAskedClient('aa-sandbox-unit0000', options)).toThrow(ConfigurationError);
+    }
+  });
+
   it('leaves the client usable after close', async () => {
     const { client } = scripted([{ body: { id: 'x', credits: 1 } }]);
     client.close();
@@ -66,5 +76,23 @@ describe('configuration', () => {
       vi.stubEnv('ALSOASKED_API_KEY', undefined);
       expect(() => AlsoAskedClient.fromEnv()).toThrow(ConfigurationError);
     });
+  });
+
+  it('treats an environment that refuses to be read as unset', () => {
+    vi.stubGlobal('process', {
+      env: new Proxy(
+        {},
+        {
+          get(): never {
+            throw new Error('NotCapable: read access to the environment is denied');
+          },
+        },
+      ),
+    });
+    try {
+      expect(() => AlsoAskedClient.fromEnv()).toThrow(ConfigurationError);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

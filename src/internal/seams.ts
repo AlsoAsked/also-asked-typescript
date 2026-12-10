@@ -31,19 +31,7 @@ export interface Seams {
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /**
- * Returns the error an aborted signal stands for: its reason, or the standard `AbortError`.
- *
- * @param signal - An aborted signal.
- * @returns The error to throw.
- */
-export function abortReason(signal: AbortSignal): Error {
-  return signal.reason instanceof Error
-    ? signal.reason
-    : new DOMException('This operation was aborted', 'AbortError');
-}
-
-/**
- * Settles with `promise`, or rejects with the signal's reason as soon as it aborts.
+ * Settles with `promise`, or rejects with the signal's reason (of any type) as soon as it aborts.
  *
  * @param promise - The work to wait for.
  * @param signal - The signal to race it against.
@@ -52,13 +40,16 @@ export function abortReason(signal: AbortSignal): Error {
 export async function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   let onAbort: (() => void) | undefined;
   const aborted = new Promise<never>((_resolve, reject) => {
+    // Rejects with the signal's reason, whatever it is, as `signal.throwIfAborted()` throws it.
+    onAbort = () => {
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- a signal's reason can be any value
+      reject(signal.reason);
+    };
     if (signal.aborted) {
-      reject(abortReason(signal));
+      onAbort();
+      onAbort = undefined;
       return;
     }
-    onAbort = () => {
-      reject(abortReason(signal));
-    };
     signal.addEventListener('abort', onAbort, { once: true });
   });
   try {

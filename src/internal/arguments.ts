@@ -16,6 +16,31 @@ export function invalidArgument(argument: string, message: string): InvalidArgum
   return makeError(InvalidArgumentError, message, { argument });
 }
 
+const OPTIONAL_INPUTS = [
+  'language',
+  'region',
+  'depth',
+  'fresh',
+  'notifyWebhooks',
+  'coordinates',
+  'idempotencyKey',
+  'waitTimeout',
+] as const;
+
+/**
+ * Refuses a `null` where an input may only be left out, as JavaScript callers can pass one.
+ *
+ * @param options - The search options and call options.
+ * @throws {@link InvalidArgumentError} naming the first input that is `null`.
+ */
+export function rejectNullInputs(options: object): void {
+  for (const name of OPTIONAL_INPUTS) {
+    if (Reflect.get(options, name) === null) {
+      throw invalidArgument(name, `${name} must be left out or have a value, not null.`);
+    }
+  }
+}
+
 /**
  * Checks a call's `waitTimeout`, when given.
  *

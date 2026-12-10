@@ -134,3 +134,110 @@ describe('waitTimeout', () => {
     }
   });
 });
+
+describe('a retried delete', () => {
+  const gone = { status: 404, body: { status: 'not_found', message: 'gone' } };
+  const limited = {
+    status: 429,
+    body: { status: 'rate_limit_exceeded', message: 'slow' },
+    headers: { 'retry-after': '1' },
+  };
+
+  it('confirms the deletion whichever order the failures came in', async () => {
+    for (const failures of [
+      [{ fault: 'reset' as const }, limited],
+      [limited, { fault: 'reset' as const }],
+    ]) {
+      const { client, requests } = scripted([
+        ...failures,
+        gone,
+        { body: { ...SEARCH, deleted: true } },
+      ]);
+      await expect(client.deleteSearch(SEARCH.id)).resolves.toMatchObject({ replayed: false });
+      expect(requests.at(-1)?.init?.method).toBe('GET');
+    }
+  });
+});
+
+describe('the metadata of a wait that ran out of time', () => {
+  const started = {
+    status: 200,
+    body: RUNNING,
+    headers: { 'x-request-id': 'post-request', 'x-alsoasked-credits': '90' },
+  };
+
+  it('carries the POST’s when the bound ends the first gap', async () => {
+    const { client } = scripted([started]);
+    const error = await client
+      .performSearch('x', { waitTimeout: 3000 })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchWaitTimeoutError);
+    expect(error).toMatchObject({ requestId: 'post-request', credits: 90 });
+  });
+
+  it('carries nothing of an earlier poll when the last poll got no response', async () => {
+    const poll = {
+      status: 200,
+      body: RUNNING,
+      headers: { 'x-request-id': 'poll-request', 'x-alsoasked-credits': '80' },
+    };
+    const { client } = scripted([started, poll, { fault: 'reset' }], { maxRetries: 3 });
+    const error = await client
+      .performSearch('x', { waitTimeout: 16_000 })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchWaitTimeoutError);
+    expect(error).not.toHaveProperty('requestId');
+    expect(error).not.toHaveProperty('credits');
+  });
+
+  it('ends the wait at the bound even when the sleep returns early', async () => {
+    const { client, requests } = scripted([started], {}, (clock) => ({
+      sleep: async (ms, signal) => {
+        await clock.sleep(Math.max(0, ms - 1), signal);
+      },
+    }));
+    await expect(client.performSearch('x', { waitTimeout: 3000 })).rejects.toBeInstanceOf(
+      SearchWaitTimeoutError,
+    );
+    expect(requests).toHaveLength(1);
+  });
+});
+
+describe('cancellation reasons', () => {
+  it('rejects with the signal’s own reason, before and during a call', async () => {
+    const before = new AbortController();
+    before.abort('stop');
+    const { client } = scripted([{ fault: 'reset' }]);
+    await expect(client.getAccount({ signal: before.signal })).rejects.toBe('stop');
+    const controller = new AbortController();
+    const during = scripted([
+      {
+        fault: 'reset',
+        before: () => {
+          controller.abort('stop');
+        },
+      },
+    ]);
+    await expect(during.client.getAccount({ signal: controller.signal })).rejects.toBe('stop');
+  });
+});
+
+describe('search inputs from JavaScript', () => {
+  it('refuses null, and startSearch ignores a waitTimeout', async () => {
+    const { client, requests } = scripted([{ body: RUNNING }]);
+    for (const name of ['language', 'region', 'depth', 'fresh', 'notifyWebhooks', 'coordinates']) {
+      await expect(client.performSearch('x', { [name]: null } as never)).rejects.toBeInstanceOf(
+        InvalidArgumentError,
+      );
+    }
+    expect(requests).toHaveLength(0);
+    await expect(client.startSearch('x', { waitTimeout: 0 } as never)).resolves.toMatchObject({
+      id: SEARCH.id,
+    });
+  });
+
+  it('validates iterateSearches arguments when it is called, not when it is first read', () => {
+    const { client } = scripted([{ body: SEARCH }]);
+    expect(() => client.iterateSearches({ count: 1.5 })).toThrow(InvalidArgumentError);
+  });
+});

@@ -6,7 +6,7 @@ import { ASYNC_FIRST_MARGIN, SERVER_SYNCHRONOUS_WAIT } from './defaults.ts';
 import { deletedError, waitTimeoutError } from './failures.ts';
 import type { SearchModel } from './model-classes.ts';
 import type { Bound } from './policy.ts';
-import { metaOf, type RequestErrors } from './request-errors.ts';
+import type { RequestErrors } from './request-errors.ts';
 
 /** The fields of the POST /search body, in the order the SDK sends them. */
 export function searchBody(
@@ -109,7 +109,7 @@ export function startedSearch(
   state: SearchState,
   wait: boolean,
 ): { readonly search: Search; readonly finished: boolean } {
-  const { exchange, reply, meta } = outcome;
+  const { exchange, meta } = outcome;
   const search = decodeOrUnexpected(
     errors,
     outcome,
@@ -122,7 +122,7 @@ export function startedSearch(
     }
     throw deletedError(search.id, {
       key: state.idempotencyKey,
-      identity: errors.identityOf(reply, exchange),
+      identity: exchange.identity(),
       meta,
       whileWaiting: false,
     });
@@ -141,13 +141,13 @@ export function polledSearch(
   outcome: Outcome,
   state: SearchState,
 ): Search | null {
-  const { exchange, reply, meta } = outcome;
+  const { exchange, meta } = outcome;
   const search = readSearch(errors, outcome);
   state.polled(search, meta);
   if (search.isDeleted) {
     throw deletedError(search.id, {
       key: state.idempotencyKey,
-      identity: errors.identityOf(reply, exchange),
+      identity: exchange.identity(),
       meta,
       whileWaiting: true,
     });
@@ -155,8 +155,7 @@ export function polledSearch(
   if (!search.isComplete) {
     return null;
   }
-  const completedMeta = metaOf(reply, state.idempotencyKey);
-  return search.withMeta(state.replayed ? { ...completedMeta, replayed: true } : completedMeta);
+  return search.withMeta(state.replayed ? { ...meta, replayed: true } : meta);
 }
 
 /** Builds the error of a wait that outlived its bound. */

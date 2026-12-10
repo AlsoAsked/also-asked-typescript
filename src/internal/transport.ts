@@ -4,7 +4,7 @@ import type { ClientConfig } from './config.ts';
 import { REQUEST_TIMEOUT_OTHER } from './defaults.ts';
 import { endsBeforeJsonDoes } from './json-scan.ts';
 import { Reply } from './reply.ts';
-import { abortReason, raceAbort, type Seams } from './seams.ts';
+import { raceAbort, type Seams } from './seams.ts';
 
 /** The reason an attempt's own timer aborted it: the time to headers or the body inactivity limit passed. */
 class AttemptTimeout extends Error {
@@ -84,7 +84,7 @@ export class Transport {
         signal,
       );
     } catch (error) {
-      return this.#failedAttempt(exchange, error, facts, null);
+      return this.#failedAttempt(exchange, error, facts, null, controller);
     } finally {
       cancelHeaderTimer();
     }
@@ -92,7 +92,7 @@ export class Transport {
       const reply = await this.#readReply(exchange, response, signal, controller);
       return { kind: 'whole', reply, ...facts };
     } catch (error) {
-      return this.#failedAttempt(exchange, error, facts, response);
+      return this.#failedAttempt(exchange, error, facts, response, controller);
     }
   }
 
@@ -140,12 +140,15 @@ export class Transport {
     error: unknown,
     facts: AttemptFacts,
     response: Response | null,
+    controller: AbortController,
   ): FailedSent {
     const { signal } = exchange.spec;
-    if (signal?.aborted === true) {
-      throw abortReason(signal);
-    }
-    const failure: Failure = { error, timedOut: error instanceof AttemptTimeout };
+    signal?.throwIfAborted();
+    // The controller's reason, not the thrown error: an injected `fetch` may reject with its own abort error.
+    const failure: Failure = {
+      error,
+      timedOut: controller.signal.reason instanceof AttemptTimeout,
+    };
     if (response === null) {
       return { kind: 'none', ...failure, ...facts };
     }

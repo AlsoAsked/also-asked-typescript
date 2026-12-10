@@ -97,7 +97,7 @@ export class RetryLoop {
     return classify(
       {
         status: reply.status,
-        typedStatus: reply.typed.type,
+        typedStatus: reply.status >= 300 ? reply.typed.type : null,
         isPost: exchange.isPost,
         poll: exchange.isPoll,
         retryAfter: this.#errors.retryAfter(reply),
@@ -116,16 +116,14 @@ export class RetryLoop {
   ): Promise<void> {
     const { spec } = exchange;
     const { search } = spec;
-    exchange.lastFailureRetryable = !action.rateLimited;
+    if (!action.rateLimited) {
+      exchange.sawUncertainFailure = true;
+    }
     if (action.ambiguous) {
       exchange.markAmbiguous();
-      exchange.markAsync();
     }
     if (action.conflict) {
       exchange.conflictAttempt += 1;
-      if (search?.conflictBound?.expired() === true) {
-        search.state.exhaustConflictBudget();
-      }
     } else if (!((exchange.isPoll && action.rateLimited) || exchange.useRetry())) {
       throw this.#errors.errorFor(reply, exchange);
     }
@@ -147,7 +145,7 @@ export class RetryLoop {
   async #retryConnection(exchange: Exchange, sent: FailedSent): Promise<void> {
     const { spec } = exchange;
     exchange.markAmbiguous();
-    exchange.lastFailureRetryable = true;
+    exchange.sawUncertainFailure = true;
     this.#raiseIfBounded(exchange);
     if (!exchange.useRetry()) {
       throw this.#errors.connection(exchange, sent);
@@ -159,7 +157,6 @@ export class RetryLoop {
     if (cut) {
       throw this.#errors.deadline(exchange, sent.kind === 'partial' ? sent.reply : null);
     }
-    exchange.markAsync();
   }
 
   /** After a retried DELETE's typed `not_found`, confirms the deletion with one GET. */
@@ -174,7 +171,7 @@ export class RetryLoop {
       searchId === null ||
       reply.status !== 404 ||
       exchange.attemptNumber <= 1 ||
-      !exchange.lastFailureRetryable ||
+      !exchange.sawUncertainFailure ||
       reply.typed.type !== 'not_found'
     ) {
       return false;

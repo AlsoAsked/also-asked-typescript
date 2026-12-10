@@ -69,6 +69,10 @@ interface HeaderGetter {
 
 type HeaderBag = Readonly<Record<string, string | readonly string[] | undefined>> | HeaderGetter;
 
+function isHeaderBag(value: unknown): value is HeaderBag {
+  return typeof value === 'object' && value !== null;
+}
+
 function isHeaderGetter(headers: HeaderBag): headers is HeaderGetter {
   return typeof (headers as { get?: unknown }).get === 'function';
 }
@@ -108,11 +112,17 @@ function verificationError(
 
 async function verifyBytes(
   rawBody: Uint8Array,
-  headers: HeaderBag,
-  signingKey: string,
+  headers: unknown,
+  signingKey: unknown,
   now: () => number,
 ): Promise<WebhookEvent> {
   validateSigningKey(signingKey);
+  if (!isHeaderBag(headers)) {
+    throw invalidArgument(
+      'headers',
+      'headers must be the request headers: a plain object, such as request.headers in Express, or a Headers object.',
+    );
+  }
   const timestamp = headerValue(headers, TIMESTAMP_HEADER);
   const signature = headerValue(headers, SIGNATURE_HEADER);
   if (timestamp === null || signature === null) {
@@ -164,6 +174,10 @@ function isBytes(value: unknown): value is Uint8Array {
   return (
     ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === '[object Uint8Array]'
   );
+}
+
+function isArrayBuffer(value: unknown): boolean {
+  return Object.prototype.toString.call(value) === '[object ArrayBuffer]';
 }
 
 function isRequest(value: unknown): value is WebhookRequest {
@@ -342,15 +356,28 @@ export async function verifyWebhookAt(
   second: HeaderBag | string,
   third?: string | { readonly maxBodyBytes?: number | undefined },
 ): Promise<WebhookEvent> {
-  if (isBytes(first) && typeof second !== 'string' && typeof third === 'string') {
-    return await verifyBytes(first, second, third, now);
+  // A JavaScript caller can pass anything for the arguments after the first, so they are checked as unknown.
+  const headersOrKey: unknown = second;
+  const keyOrOptions: unknown = third;
+  if (isBytes(first)) {
+    return await verifyBytes(first, headersOrKey, keyOrOptions, now);
   }
   const candidate: unknown = first;
-  if (isRequest(candidate) && typeof second === 'string') {
-    validateSigningKey(second);
-    const cap = validateMaxBodyBytes(typeof third === 'object' ? third.maxBodyBytes : undefined);
+  if (isRequest(candidate)) {
+    validateSigningKey(headersOrKey);
+    const cap = validateMaxBodyBytes(
+      typeof keyOrOptions === 'object' && keyOrOptions !== null && 'maxBodyBytes' in keyOrOptions
+        ? keyOrOptions.maxBodyBytes
+        : undefined,
+    );
     const body = await readCapped(candidate, cap);
-    return await verifyBytes(body, candidate.headers, second, now);
+    return await verifyBytes(body, candidate.headers, headersOrKey, now);
+  }
+  if (isArrayBuffer(candidate)) {
+    throw invalidArgument(
+      'rawBody',
+      'rawBody must be a Uint8Array: wrap an ArrayBuffer with new Uint8Array(buffer). A Node.js Buffer is already one.',
+    );
   }
   throw invalidArgument(
     'rawBody',
@@ -358,11 +385,11 @@ export async function verifyWebhookAt(
   );
 }
 
-function validateMaxBodyBytes(maxBodyBytes: number | undefined): number {
+function validateMaxBodyBytes(maxBodyBytes: unknown): number {
   if (maxBodyBytes === undefined) {
     return WEBHOOK_MAX_BODY_BYTES;
   }
-  if (!Number.isSafeInteger(maxBodyBytes) || maxBodyBytes < 0) {
+  if (typeof maxBodyBytes !== 'number' || !Number.isSafeInteger(maxBodyBytes) || maxBodyBytes < 0) {
     throw invalidArgument(
       'maxBodyBytes',
       'maxBodyBytes must be a non-negative integer number of bytes.',

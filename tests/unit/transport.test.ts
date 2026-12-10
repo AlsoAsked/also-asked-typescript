@@ -1,5 +1,5 @@
 import { inspect } from 'node:util';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AlsoAskedClient,
   APIConnectionError,
@@ -250,6 +250,36 @@ describe('timers', () => {
       expect((await client.getAccount()).credits).toBe(1);
     } finally {
       await server.close();
+    }
+  });
+});
+
+describe('timeouts through an injected fetch', () => {
+  it('stays a timeout when the fetch rejects with its own abort error', async () => {
+    const httpClient = (_url: unknown, init?: RequestInit): Promise<Response> =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('aborted by the fetch', 'AbortError'));
+        });
+      });
+    const client = new AlsoAskedClient('aa-sandbox-abort00000000000000', {
+      httpClient,
+      requestTimeout: 30,
+      maxRetries: 0,
+    });
+    await expect(client.getAccount()).rejects.toBeInstanceOf(APITimeoutError);
+  });
+});
+
+describe('what is parsed', () => {
+  it('never reads the typed error body of a success', async () => {
+    const typed = vi.spyOn(Reply.prototype, 'typed', 'get');
+    try {
+      const { client } = scripted([{ body: { id: 'x', credits: 1 } }]);
+      await client.getAccount();
+      expect(typed).not.toHaveBeenCalled();
+    } finally {
+      typed.mockRestore();
     }
   });
 });

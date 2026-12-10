@@ -56,6 +56,23 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- Fixes from the pre-release review, each with a test:
+  - `verifyWebhook` dispatches on its first argument and then validates the signing key, so an unset key is a
+    `ConfigurationError`, missing headers are an `InvalidArgumentError` naming `headers`, and an `ArrayBuffer` body
+    is told to wrap itself in a `Uint8Array`.
+  - A success body is no longer parsed for its typed error status, so it is parsed once, by the decoder.
+  - A retried DELETE confirms a typed `not_found` after any earlier attempt that had no response, a 5xx or a 409,
+    whatever order a 429 came in (`contract-v1.1.14` adds the case `after-lost-response-then-429`).
+  - `SearchWaitTimeoutError` carries the POST's metadata when the first gap ends the wait, carries none when the
+    last poll got no response, and ends at the bound even if a timer fires early.
+  - An attempt's timeout is read from the controller, so an injected `fetch` that rejects with its own abort error
+    still gives `APITimeoutError`.
+  - A base URL with a query or fragment and a `requestTimeout` of zero are refused; a `null` search input is an
+    `InvalidArgumentError`; `startSearch` ignores a `waitTimeout`; `iterateSearches` validates its arguments when it
+    is called; a signal's own reason is what a cancelled call rejects with; `fromEnv()` treats an environment it
+    can't read (Deno without `--allow-env`) as unset.
+  - The mirrored `asyncRetry` flag, the repeated `metaOf` and `identityOf`, the second conflict-budget check and the
+    IPv6 loopback pattern are gone.
 - The conformance submodule moves to `contract-v1.1.12`, which doesn't run `wire/compressed-body-short#gzip-no-trailer` for
   TypeScript, so `conformance-skips.json` is empty.
 - `validateTerms` rejects a sparse array, and the coverage floor names `request-errors.ts` again; the agent notes now
