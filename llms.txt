@@ -72,6 +72,11 @@ Verify the raw bytes inside the handler, answer 401 to `WebhookVerificationError
 `WebhookMalformedBodyError`, and ignore an event from the other environment. Queue `event.search.id`, never the
 raw request.
 
+A delivery can be hundreds of megabytes, and Express answers a body over its parser's `limit` (100 kB by default for
+`express.raw()` and `express.json()`) with a 413 before your handler runs. If the app already has a global
+`app.use(express.json())`, register the webhook route with its own `express.raw({ type: 'application/json', limit: '1gb' })`
+before that line, so the global parser never reads the webhook body.
+
 <!-- snippet: webhook_express -->
 ```ts
 import process from 'node:process';

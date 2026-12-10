@@ -313,6 +313,17 @@ the signing key from `ALSOASKED_WEBHOOK_SIGNING_KEY`. One key signs live and san
 whose `environment` isn't the one your app is set up for; a v1 body has no `environment`, so accept it only for a
 search your app made.
 
+A delivery can be hundreds of megabytes (a 1,000-term depth-3 search is about 250 MB), and Express's body parsers answer
+a body over their `limit` with a 413 before your handler runs: `express.raw()` and `express.json()` both take 100 kB
+by default. If your app already parses JSON for every request with `app.use(express.json())`, the webhook route never
+sees the raw bytes, and the global parser rejects a large delivery. Register the webhook route with its own
+`express.raw({ type: 'application/json', limit: '1gb' })` **before** the global parser, so the global parser skips it:
+
+```ts
+app.post('/webhooks/alsoasked', express.raw({ type: 'application/json', limit: '1gb' }), webhookHandler);
+app.use(express.json()); // After the webhook route: the route above has already answered.
+```
+
 <!-- snippet: webhook_express -->
 ```ts
 import process from 'node:process';
