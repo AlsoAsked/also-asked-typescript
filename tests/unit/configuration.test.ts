@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AlsoAskedClient, ConfigurationError } from '../../src/index.ts';
+import { AlsoAskedClient, ConfigurationError, InvalidArgumentError } from '../../src/index.ts';
 import { ACCOUNT, listen, scripted } from './support.ts';
 
 describe('construction', () => {
@@ -25,6 +25,15 @@ describe('configuration', () => {
       expect(make).toThrow(ConfigurationError);
     }
     expect(() => new AlsoAskedClient('aa-sandbox-ab\u2192cd')).not.toThrow(/\u2192/u);
+  });
+
+  it('refuses terms that are empty, not text or a sparse array, before any request', async () => {
+    const client = new AlsoAskedClient('aa-sandbox-unit0000000000000000000000000000000000');
+    for (const terms of [[], [1], new Array<string>(2)]) {
+      await expect(client.performSearch(terms as string[])).rejects.toBeInstanceOf(
+        InvalidArgumentError,
+      );
+    }
   });
 
   it('leaves the client usable after close', async () => {
