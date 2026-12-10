@@ -30,7 +30,7 @@ export class APIError extends AlsoAskedError {
   declare readonly bodyExcerpt?: string;
 
   static {
-    brand(APIError, 'APIError', false);
+    brand(APIError, 'APIError');
   }
 }
 
@@ -41,7 +41,7 @@ export class APIError extends AlsoAskedError {
  */
 export class AuthenticationError extends APIError {
   static {
-    brand(AuthenticationError, 'AuthenticationError', false);
+    brand(AuthenticationError, 'AuthenticationError');
   }
 }
 
@@ -52,7 +52,7 @@ export class AuthenticationError extends APIError {
  */
 export class InsufficientPlanError extends APIError {
   static {
-    brand(InsufficientPlanError, 'InsufficientPlanError', false);
+    brand(InsufficientPlanError, 'InsufficientPlanError');
   }
 }
 
@@ -63,7 +63,7 @@ export class InsufficientPlanError extends APIError {
  */
 export class InsufficientCreditsError extends APIError {
   static {
-    brand(InsufficientCreditsError, 'InsufficientCreditsError', false);
+    brand(InsufficientCreditsError, 'InsufficientCreditsError');
   }
 }
 
@@ -74,7 +74,7 @@ export class InsufficientCreditsError extends APIError {
  */
 export class BadRequestError extends APIError {
   static {
-    brand(BadRequestError, 'BadRequestError', false);
+    brand(BadRequestError, 'BadRequestError');
   }
 }
 
@@ -85,7 +85,7 @@ export class BadRequestError extends APIError {
  */
 export class NotFoundError extends APIError {
   static {
-    brand(NotFoundError, 'NotFoundError', false);
+    brand(NotFoundError, 'NotFoundError');
   }
 }
 
@@ -96,7 +96,7 @@ export class NotFoundError extends APIError {
  */
 export class UnknownEndpointError extends APIError {
   static {
-    brand(UnknownEndpointError, 'UnknownEndpointError', false);
+    brand(UnknownEndpointError, 'UnknownEndpointError');
   }
 }
 
@@ -110,7 +110,7 @@ export class MethodNotAllowedError extends APIError {
   declare readonly allow?: string;
 
   static {
-    brand(MethodNotAllowedError, 'MethodNotAllowedError', false);
+    brand(MethodNotAllowedError, 'MethodNotAllowedError');
   }
 }
 
@@ -124,7 +124,7 @@ export class ValidationError extends APIError {
   declare readonly fieldErrors: readonly FieldError[];
 
   static {
-    brand(ValidationError, 'ValidationError', false);
+    brand(ValidationError, 'ValidationError');
   }
 }
 
@@ -136,7 +136,7 @@ export class ValidationError extends APIError {
 export class IdempotencyKeyMismatchError extends APIError {
   static {
     // biome-ignore lint/security/noSecrets: a class name, not a secret.
-    brand(IdempotencyKeyMismatchError, 'IdempotencyKeyMismatchError', false);
+    brand(IdempotencyKeyMismatchError, 'IdempotencyKeyMismatchError');
   }
 }
 
@@ -150,7 +150,7 @@ export class RateLimitError extends APIError {
   declare readonly page?: number;
 
   static {
-    brand(RateLimitError, 'RateLimitError', true);
+    brand(RateLimitError, 'RateLimitError', { retryable: true });
   }
 }
 
@@ -164,6 +164,6 @@ export class RateLimitError extends APIError {
  */
 export class ServerError extends APIError {
   static {
-    brand(ServerError, 'ServerError', true);
+    brand(ServerError, 'ServerError', { retryable: true });
   }
 }

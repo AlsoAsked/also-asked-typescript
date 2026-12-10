@@ -59,6 +59,11 @@ function checkedResults(value: unknown, where: string): readonly JsonObject[] {
   });
 }
 
+/**
+ * Keeps the real top-level results of a v1 body. v1 lists every child result again at the top level, with its
+ * own subtree, so a top-level result whose whole subtree equals one nested under another result is a copy and is
+ * dropped (compared as canonical JSON); positions are then rebuilt from the tree.
+ */
 function v1Roots(results: readonly JsonObject[]): readonly JsonObject[] {
   const nested = new Set(results.flatMap(descendantObjects).map(canonical));
   return withPositions(
@@ -67,6 +72,11 @@ function v1Roots(results: readonly JsonObject[]): readonly JsonObject[] {
   );
 }
 
+/**
+ * Rewrites a v1 body into the v1.1 shape the decoder reads: each query's status comes from its results (v1 can't
+ * tell `error` from `no_results`), and `queries` is empty unless the whole search succeeded.
+ * See CONTRACT.md, Webhooks.
+ */
 function normaliseV1(body: JsonObject): JsonObject {
   const queries = body['queries'];
   if (queries !== null && queries !== undefined && !Array.isArray(queries)) {
@@ -83,6 +93,8 @@ function normaliseV1(body: JsonObject): JsonObject {
     body['status'] === 'success' &&
     normalised.length > 0 &&
     normalised.every((query) => query.status === 'success');
+  // A search that didn't wholly succeed has no queries; one whose `queries` was null stays null, so
+  // `isComplete` reads the same as for the v1.1 body.
   let decoded: unknown = [];
   if (wholeSuccess) {
     decoded = normalised;

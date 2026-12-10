@@ -58,6 +58,13 @@ All notable changes to this project are documented in this file. The format is b
 - Comments and docs no longer cite the plan's section numbers; the contract's section names stand in where one
   applies. The webhook and idempotency messages take their durations from the defaults, and unused reply fields
   are gone.
+- The search call's state is owned by `SearchState`, whose methods are the only writers, and the search-only
+  parts of a request sit in a `SearchCall` instead of seven fields on every spec. An attempt is a `whole`,
+  `partial` or `none` result rather than two nullable fields, and every error a request can end with is built by
+  `ResponseErrors`. Argument validators, the User-Agent, the JSON cut-off scan and byte joining moved into modules
+  of their own (`arguments.ts`, `user-agent.ts`, `json-scan.ts`, `bytes.ts`). `ClientOptions` properties are
+  `readonly`, like `SearchOptions`.
+- A redirect's `UnexpectedResponseError` no longer carries a `null` `cause`.
 - The retry loop is split from the transport. A request is an immutable `RequestSpec` plus the `Exchange` that
   owns its retry state; `Transport` sends one attempt, `RetryLoop` decides and builds the errors, and the client
   reads neither's internals. Error fields are typed per class, so a field the class doesn't declare is a compile

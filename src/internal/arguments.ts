@@ -1,0 +1,128 @@
+import { InvalidArgumentError } from '../errors/base.ts';
+import type { Coordinates } from '../models.ts';
+import { makeError } from './make-error.ts';
+
+const IDEMPOTENCY_KEY_PATTERN = /^[\u0021\u0023-\u002B\u002D-\u005B\u005D-\u007E]{1,255}$/u;
+const SEARCH_ID_PATTERN = /^[A-Za-z0-9]+$/u;
+
+/**
+ * Returns the argument error for a local check that failed.
+ *
+ * @param argument - The argument's name.
+ * @param message - What is wrong with it.
+ * @returns The error to throw.
+ */
+export function invalidArgument(argument: string, message: string): InvalidArgumentError {
+  return makeError(InvalidArgumentError, message, { argument });
+}
+
+/**
+ * Checks a call's `waitTimeout`, when given.
+ *
+ * @param waitTimeout - The value in milliseconds.
+ * @returns The value.
+ * @throws {@link InvalidArgumentError} unless it is a number that is zero or more, and not `NaN`.
+ */
+export function validateWaitTimeout(waitTimeout: number | undefined): number | undefined {
+  if (
+    waitTimeout !== undefined &&
+    (typeof waitTimeout !== 'number' || Number.isNaN(waitTimeout) || waitTimeout < 0)
+  ) {
+    throw invalidArgument(
+      'waitTimeout',
+      'waitTimeout must be a number of milliseconds, zero or more.',
+    );
+  }
+  return waitTimeout;
+}
+
+/**
+ * Checks a search ID before it reaches the URL path.
+ *
+ * @param searchId - The search ID.
+ * @returns The ID.
+ * @throws {@link InvalidArgumentError} when it isn't a non-empty run of ASCII letters and digits.
+ */
+export function validateSearchId(searchId: string): string {
+  if (typeof searchId !== 'string' || !SEARCH_ID_PATTERN.test(searchId)) {
+    throw invalidArgument(
+      'searchId',
+      'searchId must be a non-empty run of ASCII letters and digits.',
+    );
+  }
+  return searchId;
+}
+
+/**
+ * Checks an idempotency key's format, without trimming or rewriting it.
+ *
+ * @param key - The key.
+ * @returns The key.
+ * @throws {@link InvalidArgumentError} when the format is wrong.
+ */
+export function validateIdempotencyKey(key: string): string {
+  if (typeof key !== 'string' || !IDEMPOTENCY_KEY_PATTERN.test(key)) {
+    throw invalidArgument(
+      'idempotencyKey',
+      'idempotencyKey must be 1 to 255 visible ASCII characters, with no space, double quote, comma, backslash, CR or LF.',
+    );
+  }
+  return key;
+}
+
+/**
+ * Returns the terms as an array, rejecting values that would build a malformed request.
+ *
+ * @param terms - One term or an ordered list of terms.
+ * @returns The terms.
+ * @throws {@link InvalidArgumentError} for an empty list or a value that isn't text.
+ */
+export function validateTerms(terms: string | readonly string[]): readonly string[] {
+  const values: unknown = typeof terms === 'string' ? [terms] : terms;
+  if (!Array.isArray(values)) {
+    throw invalidArgument('terms', 'terms must be a string or an ordered array of strings.');
+  }
+  const list: readonly unknown[] = values;
+  const strings = list.filter((term): term is string => typeof term === 'string');
+  if (strings.length === 0 || strings.length !== list.length) {
+    throw invalidArgument('terms', 'terms must be a non-empty array of strings.');
+  }
+  return strings;
+}
+
+/**
+ * Rejects non-finite coordinates locally; the server checks the ranges.
+ *
+ * @param coordinates - The point that localises the search, if any.
+ * @returns The coordinates.
+ * @throws {@link InvalidArgumentError} for NaN or an infinity.
+ */
+export function validateCoordinates(coordinates: Coordinates | undefined): Coordinates | undefined {
+  if (coordinates === undefined) {
+    return undefined;
+  }
+  if (
+    typeof coordinates.latitude !== 'number' ||
+    typeof coordinates.longitude !== 'number' ||
+    !Number.isFinite(coordinates.latitude) ||
+    !Number.isFinite(coordinates.longitude)
+  ) {
+    throw invalidArgument('coordinates', 'coordinates must hold two finite numbers.');
+  }
+  return Object.freeze({ latitude: coordinates.latitude, longitude: coordinates.longitude });
+}
+
+/**
+ * Checks that a numeric option, when given, is an integer.
+ *
+ * @param name - The option's name.
+ * @param value - The value.
+ * @returns The value.
+ * @throws {@link InvalidArgumentError} when it isn't an integer.
+ */
+export function validateInteger(name: string, value: number | undefined): number | undefined {
+  if (value !== undefined && !Number.isInteger(value)) {
+    throw invalidArgument(name, `${name} must be an integer.`);
+  }
+  return value;
+}

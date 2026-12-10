@@ -25,7 +25,7 @@ export class UnexpectedResponseError extends AlsoAskedError {
   declare readonly location?: string;
 
   static {
-    brand(UnexpectedResponseError, 'UnexpectedResponseError', false);
+    brand(UnexpectedResponseError, 'UnexpectedResponseError');
   }
 }
 
@@ -45,7 +45,7 @@ export class APIConnectionError extends AlsoAskedError {
   declare readonly idempotencyKey?: string;
 
   static {
-    brand(APIConnectionError, 'APIConnectionError', true);
+    brand(APIConnectionError, 'APIConnectionError', { retryable: true });
   }
 }
 
@@ -56,6 +56,6 @@ export class APIConnectionError extends AlsoAskedError {
  */
 export class APITimeoutError extends APIConnectionError {
   static {
-    brand(APITimeoutError, 'APITimeoutError', true);
+    brand(APITimeoutError, 'APITimeoutError', { retryable: true });
   }
 }

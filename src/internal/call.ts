@@ -4,30 +4,192 @@ import type { RequestIdentity } from './messages.ts';
 import type { Bound } from './policy.ts';
 import type { Reply } from './reply.ts';
 
-/** The state one search call keeps across its POST and its wait. */
+/** A successful response, its metadata and the exchange that got it. */
+export interface Outcome {
+  readonly reply: Reply;
+  readonly meta: ResponseMeta;
+  readonly exchange: Exchange;
+}
+
+/**
+ * The state one search call keeps across its POST and its wait. Its methods are the only way to change it, so
+ * each flag has one writer.
+ */
 export class SearchState {
-  readonly idempotencyKey: string;
+  /** The key the POST sent; `null` for a wait on a search the caller already has. */
+  readonly idempotencyKey: string | null;
   readonly searchInputs: SearchInputs;
   readonly firstSentAt: number;
-  searchId: string | null = null;
-  ambiguous = false;
-  conflictSeen = false;
-  conflictBudgetExhausted = false;
-  replayed = false;
-  lastSearch: Search | null = null;
-  lastMeta: ResponseMeta | null = null;
-  lastIdentity: RequestIdentity | null = null;
-  asyncFirst = false;
-  asyncRetry = false;
+  /** Whether the first POST asks for `async: true`: a start, or a search of several terms. */
+  readonly asyncFirst: boolean;
+  #searchId: string | null;
+  #ambiguous = false;
+  #asyncRetry = false;
+  #conflictBudgetExhausted = false;
+  #replayed = false;
+  #lastSearch: Search | null = null;
+  #lastMeta: ResponseMeta | null = null;
+  #lastIdentity: RequestIdentity | null = null;
 
-  constructor(idempotencyKey: string, searchInputs: SearchInputs, firstSentAt: number) {
+  private constructor(
+    idempotencyKey: string | null,
+    searchInputs: SearchInputs,
+    firstSentAt: number,
+    asyncFirst: boolean,
+    searchId: string | null,
+  ) {
     this.idempotencyKey = idempotencyKey;
     this.searchInputs = searchInputs;
     this.firstSentAt = firstSentAt;
+    this.asyncFirst = asyncFirst;
+    this.#searchId = searchId;
+  }
+
+  /** The state of a call that POSTs a search. */
+  static start(
+    idempotencyKey: string,
+    searchInputs: SearchInputs,
+    firstSentAt: number,
+    asyncFirst: boolean,
+  ): SearchState {
+    return new SearchState(idempotencyKey, searchInputs, firstSentAt, asyncFirst, null);
+  }
+
+  /** The state of a call that only waits for a search that exists. */
+  static resume(searchId: string, firstSentAt: number): SearchState {
+    return new SearchState(null, { terms: [], options: {} }, firstSentAt, false, searchId);
+  }
+
+  get searchId(): string | null {
+    return this.#searchId;
+  }
+
+  /** Whether the POST's outcome is unknown: the server may have the search. */
+  get ambiguous(): boolean {
+    return this.#ambiguous;
+  }
+
+  /** Whether the 409 budget ran out, which the outcome-unknown message reports. */
+  get conflictBudgetExhausted(): boolean {
+    return this.#conflictBudgetExhausted;
+  }
+
+  /** Whether the server replayed the POST: the search existed already. */
+  get replayed(): boolean {
+    return this.#replayed;
+  }
+
+  get asyncRetry(): boolean {
+    return this.#asyncRetry;
+  }
+
+  get lastSearch(): Search | null {
+    return this.#lastSearch;
+  }
+
+  get lastMeta(): ResponseMeta | null {
+    return this.#lastMeta;
+  }
+
+  get lastIdentity(): RequestIdentity | null {
+    return this.#lastIdentity;
+  }
+
+  markAmbiguous(): void {
+    this.#ambiguous = true;
+  }
+
+  /** Switches the retried POST to `async: true`, once its outcome is unknown. */
+  retryAsync(): void {
+    if (this.#ambiguous) {
+      this.#asyncRetry = true;
+    }
+  }
+
+  exhaustConflictBudget(): void {
+    this.#conflictBudgetExhausted = true;
+  }
+
+  /** Records who the request was, for an error raised later. */
+  remember(identity: RequestIdentity): void {
+    this.#lastIdentity = identity;
+  }
+
+  /** Records the metadata and identity of the last response, for an error raised later. */
+  rememberResponse(meta: ResponseMeta, identity: RequestIdentity): void {
+    this.#lastMeta = meta;
+    this.#lastIdentity = identity;
+  }
+
+  /** Records the search a POST created or replayed. */
+  started(search: Search, meta: ResponseMeta): void {
+    this.#searchId = search.id;
+    this.#lastSearch = search;
+    this.#replayed = meta.replayed;
+  }
+
+  /** Records the search a poll read. */
+  polled(search: Search, meta: ResponseMeta): void {
+    this.#lastSearch = search;
+    this.#lastMeta = meta;
   }
 }
 
-/** What a caller asks the transport to send: fixed before the first attempt and never changed by it. */
+/** What only a search's POST or poll needs on top of a plain request. */
+export class SearchCall {
+  readonly state: SearchState;
+  /** Whether this is a poll of a running search. */
+  readonly poll: boolean;
+  /** The budget for 409 responses to a `startSearch` POST. */
+  readonly conflictBound: Bound | null;
+  readonly #asyncDecider: ((timeToHeaders: number) => boolean) | null;
+
+  private constructor(
+    state: SearchState,
+    poll: boolean,
+    conflictBound: Bound | null,
+    asyncDecider: ((timeToHeaders: number) => boolean) | null,
+  ) {
+    this.state = state;
+    this.poll = poll;
+    this.conflictBound = conflictBound;
+    this.#asyncDecider = asyncDecider;
+  }
+
+  /**
+   * The POST of a search.
+   *
+   * @param state - The call's state.
+   * @param asyncDecider - Decides from an attempt's time to headers whether the POST asks for `async: true`.
+   * @param conflictBound - The 409 budget of a `startSearch`, or null.
+   */
+  static post(
+    state: SearchState,
+    asyncDecider: (timeToHeaders: number) => boolean,
+    conflictBound: Bound | null,
+  ): SearchCall {
+    return new SearchCall(state, false, conflictBound, asyncDecider);
+  }
+
+  /** A poll of a running search. */
+  static pollOf(state: SearchState): SearchCall {
+    return new SearchCall(state, true, null, null);
+  }
+
+  /** Whether an attempt's POST asks for `async: true`. */
+  wantsAsync(timeToHeaders: number): boolean {
+    return (
+      this.state.asyncFirst ||
+      this.state.asyncRetry ||
+      (this.#asyncDecider?.(timeToHeaders) ?? false)
+    );
+  }
+}
+
+/**
+ * What a caller asks the transport to send: fixed before the first attempt. The search call's state is the one
+ * part the exchange updates.
+ */
 export interface RequestSpec {
   readonly method: 'GET' | 'POST' | 'DELETE';
   /** The path after the base URL, without the query. */
@@ -44,20 +206,12 @@ export interface RequestSpec {
   readonly maxRetries: number;
   readonly maxRetryWait: number;
   readonly signal: AbortSignal | undefined;
-  /** The search a POST creates or a poll reads, kept across the call's POST and its polls. */
-  readonly searchState: SearchState | null;
-  /** The search ID a poll reads. */
-  readonly searchId: string | null;
-  /** The search a DELETE removes, which a retried DELETE confirms with one GET. */
-  readonly deleteSearchId: string | null;
-  /** Whether this is a poll of a running search. */
-  readonly poll: boolean;
-  /** Decides, from an attempt's effective time to headers, whether a POST asks for `async: true`. */
-  readonly asyncDecider: ((effectiveTimeout: number) => boolean) | null;
-  /** The budget for 409 responses to a `startSearch` POST. */
-  readonly conflictBound: Bound | null;
   /** The wait-timeout bound of a `performSearch`, `waitForSearch` or poll. */
   readonly waitBound: Bound | null;
+  /** The search POST or poll this request is, or null for any other request. */
+  readonly search: SearchCall | null;
+  /** The search a DELETE removes, which a retried DELETE confirms with one GET. */
+  readonly deleteSearchId: string | null;
 }
 
 /** The fields of a spec a caller sets; the rest take their defaults. */
@@ -83,16 +237,18 @@ export function requestSpec(
     body: null,
     idempotencyKey: null,
     signal: undefined,
-    searchState: null,
-    searchId: null,
-    deleteSearchId: null,
-    poll: false,
-    asyncDecider: null,
-    conflictBound: null,
     waitBound: null,
+    search: null,
+    deleteSearchId: null,
     ...defaults,
     ...input,
   };
+}
+
+/** The unresolved search POST of an exchange: its state and the key it sent. */
+export interface PendingPost {
+  readonly state: SearchState;
+  readonly key: string;
 }
 
 /** One logical request's retry state, owned by the retry loop that sends the spec. */
@@ -104,7 +260,6 @@ export class Exchange {
   retryNumber = 0;
   conflictAttempt = 0;
   lastFailureRetryable = false;
-  ambiguous = false;
   lastAttemptAt: number | null = null;
   lastResponseAt: number | null = null;
 
@@ -115,6 +270,28 @@ export class Exchange {
   /** Whether the request is a POST, whose outcome can be unknown. */
   get isPost(): boolean {
     return this.spec.method === 'POST';
+  }
+
+  /** Whether this is a poll of a running search. */
+  get isPoll(): boolean {
+    return this.spec.search?.poll === true;
+  }
+
+  /** The search state, when this request is a search's POST or poll. */
+  get searchState(): SearchState | null {
+    return this.spec.search?.state ?? null;
+  }
+
+  /** The search ID this request is about, when known. */
+  get searchId(): string | null {
+    return this.searchState?.searchId ?? null;
+  }
+
+  /** The search POST whose outcome is unknown, so a failure of this request must say so. */
+  get ambiguousPost(): PendingPost | null {
+    const state = this.searchState;
+    const key = this.spec.idempotencyKey;
+    return this.isPost && state?.ambiguous === true && key !== null ? { state, key } : null;
   }
 
   /** Returns the facts that identify this request in an error message. */
@@ -141,20 +318,30 @@ export class Exchange {
     }
   }
 
-  /** Marks a POST and its search state as ambiguous: the server may have the search. */
+  /**
+   * Spends one retry.
+   *
+   * @returns False, with nothing spent, when `maxRetries` retries have been used already.
+   */
+  useRetry(): boolean {
+    if (this.retryNumber >= this.spec.maxRetries) {
+      return false;
+    }
+    this.retryNumber += 1;
+    return true;
+  }
+
+  /** Marks a POST as having an unknown outcome: the server may have the search. */
   markAmbiguous(): void {
     if (this.isPost) {
-      this.ambiguous = true;
-      if (this.spec.searchState !== null) {
-        this.spec.searchState.ambiguous = true;
-      }
+      this.searchState?.markAmbiguous();
     }
   }
 
   /** Switches a retried POST to `async: true` once the outcome is unknown. */
   markAsync(): void {
-    if (this.spec.searchState !== null && this.ambiguous) {
-      this.spec.searchState.asyncRetry = true;
+    if (this.isPost) {
+      this.searchState?.retryAsync();
     }
   }
 }

@@ -39,32 +39,44 @@ export function abortReason(signal: AbortSignal): Error {
     : new DOMException('This operation was aborted', 'AbortError');
 }
 
-async function realSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
-  if (signal === undefined) {
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, Math.min(ms, MAX_TIMER_MS));
-    });
-    return;
-  }
-  signal.throwIfAborted();
+/**
+ * Settles with `promise`, or rejects with the signal's reason as soon as it aborts.
+ *
+ * @param promise - The work to wait for.
+ * @param signal - The signal to race it against.
+ * @returns What `promise` resolved to.
+ */
+export async function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   let onAbort: (() => void) | undefined;
   const aborted = new Promise<never>((_resolve, reject) => {
+    if (signal.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
     onAbort = () => {
       reject(abortReason(signal));
     };
     signal.addEventListener('abort', onAbort, { once: true });
   });
+  try {
+    return await Promise.race([promise, aborted]);
+  } finally {
+    if (onAbort !== undefined) {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+}
+
+async function realSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  signal?.throwIfAborted();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const elapsed = new Promise<void>((resolve) => {
     timer = setTimeout(resolve, Math.min(ms, MAX_TIMER_MS));
   });
   try {
-    await Promise.race([elapsed, aborted]);
+    await (signal === undefined ? elapsed : raceAbort(elapsed, signal));
   } finally {
     clearTimeout(timer);
-    if (onAbort !== undefined) {
-      signal.removeEventListener('abort', onAbort);
-    }
   }
 }
 

@@ -13,34 +13,34 @@ export interface ClientOptions {
    * `live` or `sandbox`, checked against the key's prefix; a mismatch is a `ConfigurationError`. Inferred from
    * the key when unset.
    */
-  environment?: Environment | undefined;
+  readonly environment?: Environment | undefined;
   /**
    * The API's base URL, origin plus version path (for example `https://alsoaskedapi.com/v1.1`). Setting it turns
    * off the inference from the key. Plain `http` is allowed only to a loopback host.
    */
-  baseUrl?: string | undefined;
+  readonly baseUrl?: string | undefined;
   /**
    * The limit for each attempt, in milliseconds, measured to the response headers. Default 130,000 ms for a
    * synchronous `performSearch` and 30,000 ms for everything else. On Node a value above 300,000 ms needs an
    * injected `fetch` with a custom undici Agent.
    */
-  requestTimeout?: number | undefined;
+  readonly requestTimeout?: number | undefined;
   /** Retries after no response, a 5xx or a 429; `0` turns retries off. Default 2. */
-  maxRetries?: number | undefined;
+  readonly maxRetries?: number | undefined;
   /**
    * The longest 429 `Retry-After`, in milliseconds, the SDK sleeps for before a retry; `0` is valid. Default
    * 60,000 ms. Under the defaults a call can block for about 2.5 minutes to the last response headers; `0` leaves
    * that unchanged, because a timeout and a backoff cost as much as the sleep, and a larger value raises it (each
    * earlier attempt can take up to this plus one second).
    */
-  maxRetryWait?: number | undefined;
+  readonly maxRetryWait?: number | undefined;
   /**
    * A `fetch` to send requests with. It supplies only the transport: the SDK sets the URL, headers,
    * `redirect: 'manual'` and its own `AbortSignal` on every request.
    */
-  httpClient?: typeof fetch | undefined;
+  readonly httpClient?: typeof fetch | undefined;
   /** Text appended to the `User-Agent` after a space. */
-  userAgentSuffix?: string | undefined;
+  readonly userAgentSuffix?: string | undefined;
 }
 
 /**

@@ -30,7 +30,7 @@ export class SearchOutcomeUnknownError extends AlsoAskedError {
   declare readonly rayIds: readonly string[];
 
   static {
-    brand(SearchOutcomeUnknownError, 'SearchOutcomeUnknownError', false);
+    brand(SearchOutcomeUnknownError, 'SearchOutcomeUnknownError');
   }
 }
 
@@ -51,7 +51,7 @@ export class SearchWaitTimeoutError extends AlsoAskedError {
   declare readonly idempotencyKey?: string;
 
   static {
-    brand(SearchWaitTimeoutError, 'SearchWaitTimeoutError', false);
+    brand(SearchWaitTimeoutError, 'SearchWaitTimeoutError');
   }
 }
 
@@ -65,6 +65,6 @@ export class SearchDeletedError extends AlsoAskedError {
   declare readonly idempotencyKey?: string;
 
   static {
-    brand(SearchDeletedError, 'SearchDeletedError', false);
+    brand(SearchDeletedError, 'SearchDeletedError');
   }
 }

@@ -38,7 +38,7 @@ export class AlsoAskedError extends Error {
   }
 
   static {
-    brand(AlsoAskedError, 'AlsoAskedError', false);
+    brand(AlsoAskedError, 'AlsoAskedError');
   }
 }
 
@@ -73,7 +73,7 @@ export function isAlsoAskedError(value: unknown): value is AlsoAskedError {
  */
 export class ConfigurationError extends AlsoAskedError {
   static {
-    brand(ConfigurationError, 'ConfigurationError', false);
+    brand(ConfigurationError, 'ConfigurationError');
   }
 }
 
@@ -87,6 +87,6 @@ export class InvalidArgumentError extends AlsoAskedError {
   declare readonly argument: string;
 
   static {
-    brand(InvalidArgumentError, 'InvalidArgumentError', false);
+    brand(InvalidArgumentError, 'InvalidArgumentError');
   }
 }

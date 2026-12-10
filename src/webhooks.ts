@@ -4,10 +4,16 @@ import {
   WebhookMalformedBodyError,
   WebhookVerificationError,
 } from './errors/webhook.ts';
-import { invalidArgument } from './internal/config.ts';
+import { invalidArgument } from './internal/arguments.ts';
+import { concatBytes } from './internal/bytes.ts';
 import { WEBHOOK_MAX_BODY_BYTES, WEBHOOK_TOLERANCE_SECONDS } from './internal/defaults.ts';
 import { makeError } from './internal/make-error.ts';
-import { checkSigningKey, signatureMatches } from './internal/signing.ts';
+import {
+  checkSigningKey,
+  SIGNATURE_HEADER,
+  signatureMatches,
+  TIMESTAMP_HEADER,
+} from './internal/signing.ts';
 import { decodeWebhook } from './internal/webhook-decode.ts';
 import type { WebhookEvent } from './models.ts';
 
@@ -15,8 +21,6 @@ const TIMESTAMP_PATTERN = /^[0-9]{1,12}$/u;
 const DIGITS_ONLY = /^[0-9]+$/u;
 /** A webhook signature, and the shape of a webhook signing key: 96 hexadecimal characters. */
 const HEX_96 = /^[0-9a-fA-F]{96}$/u;
-const SIGNATURE_HEADER = 'X-AlsoAsked-Signature';
-const TIMESTAMP_HEADER = 'X-AlsoAsked-Timestamp';
 
 /**
  * A web request, as `verifyWebhook` reads it: the platform's `Request` (Node.js, Bun, Deno, Cloudflare Workers,
@@ -213,13 +217,7 @@ async function readCapped(request: WebhookRequest, maxBodyBytes: number): Promis
       chunks.push(value);
     }
   }
-  const body = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return body;
+  return concatBytes(chunks);
 }
 
 /**
@@ -330,6 +328,7 @@ export async function verifyWebhook(
 
 /**
  * Runs {@link verifyWebhook} against a clock, so tests can fix the time the tolerance check reads.
+ * Internal: only tests import it, and the package entry points don't export it.
  *
  * @param now - The current time in seconds since the epoch.
  * @param first - The raw body, or the web request.
@@ -349,7 +348,7 @@ export async function verifyWebhookAt(
   const candidate: unknown = first;
   if (isRequest(candidate) && typeof second === 'string') {
     checkSigningKey(second);
-    const cap = checkedCap(typeof third === 'object' ? third.maxBodyBytes : undefined);
+    const cap = validateMaxBodyBytes(typeof third === 'object' ? third.maxBodyBytes : undefined);
     const body = await readCapped(candidate, cap);
     return await verifyBytes(body, candidate.headers, second, now);
   }
@@ -359,7 +358,7 @@ export async function verifyWebhookAt(
   );
 }
 
-function checkedCap(maxBodyBytes: number | undefined): number {
+function validateMaxBodyBytes(maxBodyBytes: number | undefined): number {
   if (maxBodyBytes === undefined) {
     return WEBHOOK_MAX_BODY_BYTES;
   }

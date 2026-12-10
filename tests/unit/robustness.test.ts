@@ -103,7 +103,7 @@ describe('responses', () => {
     );
     const reply = new Reply(200, [], new TextEncoder().encode('{}'), 0);
     expect(() =>
-      decodeOrUnexpected(new ResponseErrors(() => 0), exchange, reply, () => {
+      decodeOrUnexpected(new ResponseErrors(() => 0), { exchange, reply }, () => {
         throw new TypeError('a bug');
       }),
     ).toThrow(TypeError);
@@ -254,6 +254,24 @@ describe('edge inputs, injected fetches and durations', () => {
     const error = await client.getAccount().catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(APIConnectionError);
     expect(inspect(error, { depth: 10, showHidden: true })).not.toContain(key);
+  });
+
+  it('wraps a thing an injected fetch throws that is not an Error as an Error cause', async () => {
+    for (const thrown of ['boom', 42, null]) {
+      const httpClient = (): Promise<Response> => Promise.reject(thrown);
+      const client = new AlsoAskedClient('aa-sandbox-thrown0000000000000', {
+        httpClient,
+        maxRetries: 0,
+      });
+      const error = await client.getAccount().catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(APIConnectionError);
+      const { cause } = error as APIConnectionError;
+      if (thrown === null) {
+        expect(cause).toBeNull();
+      } else {
+        expect(cause).toBeInstanceOf(Error);
+      }
+    }
   });
 
   it('treats an answer from an injected fetch that followed a redirect as a redirect', async () => {

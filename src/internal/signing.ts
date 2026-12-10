@@ -1,6 +1,11 @@
 import { ConfigurationError } from '../errors/base.ts';
 import { makeError } from './make-error.ts';
 
+/** The header that carries a delivery's signature. */
+export const SIGNATURE_HEADER = 'X-AlsoAsked-Signature';
+/** The header that carries a delivery's Unix timestamp, in seconds. */
+export const TIMESTAMP_HEADER = 'X-AlsoAsked-Timestamp';
+
 /**
  * Checks that a webhook signing key can be used: a string with no leading or trailing whitespace.
  *

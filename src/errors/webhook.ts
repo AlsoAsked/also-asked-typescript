@@ -12,7 +12,7 @@ export class WebhookVerificationError extends AlsoAskedError {
   declare readonly reason: WebhookVerificationReason;
 
   static {
-    brand(WebhookVerificationError, 'WebhookVerificationError', false);
+    brand(WebhookVerificationError, 'WebhookVerificationError');
   }
 }
 
@@ -23,7 +23,7 @@ export class WebhookVerificationError extends AlsoAskedError {
  */
 export class WebhookMalformedBodyError extends AlsoAskedError {
   static {
-    brand(WebhookMalformedBodyError, 'WebhookMalformedBodyError', false);
+    brand(WebhookMalformedBodyError, 'WebhookMalformedBodyError');
   }
 }
 
@@ -37,6 +37,6 @@ export class WebhookBodyTooLargeError extends AlsoAskedError {
   declare readonly maxBodyBytes: number;
 
   static {
-    brand(WebhookBodyTooLargeError, 'WebhookBodyTooLargeError', false);
+    brand(WebhookBodyTooLargeError, 'WebhookBodyTooLargeError');
   }
 }

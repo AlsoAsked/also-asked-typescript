@@ -28,19 +28,20 @@ const RUNNING_STATUSES: ReadonlySet<string> = new Set([
 ]);
 
 /** The fields every decoded search shares, as the decoder reads them from the wire. */
-export interface SearchFields {
-  readonly id: string;
-  readonly language: Language | null;
-  readonly region: Region | null;
-  readonly coordinates: Coordinates | null;
-  readonly status: SearchStatus | null;
-  readonly deleted: boolean;
-  readonly depth: number | null;
-  readonly cached: boolean | null;
-  readonly createdAt: Date;
-  readonly updatedAt: Date;
-  readonly cachedAt: Date | null;
-}
+export type SearchFields = Pick<
+  Search,
+  | 'id'
+  | 'language'
+  | 'region'
+  | 'coordinates'
+  | 'status'
+  | 'deleted'
+  | 'depth'
+  | 'cached'
+  | 'createdAt'
+  | 'updatedAt'
+  | 'cachedAt'
+>;
 
 /** A question of the results tree. */
 export class ResultModel implements Result {
@@ -108,8 +109,8 @@ function defineMeta(target: object, meta: ResponseMeta | null): void {
   Object.defineProperty(target, 'meta', { value: meta, enumerable: false });
 }
 
-/** A search, with its queries. */
-export class SearchModel implements Search {
+/** The fields a search and a search history item share. */
+abstract class SearchBase implements SearchFields {
   readonly id: string;
   readonly language: Language | null;
   readonly region: Region | null;
@@ -121,16 +122,8 @@ export class SearchModel implements Search {
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly cachedAt: Date | null;
-  readonly queries: readonly Query[];
-  declare readonly meta: ResponseMeta | null;
-  readonly #queriesPresent: boolean;
 
-  constructor(
-    fields: SearchFields,
-    queries: readonly Query[],
-    queriesPresent: boolean,
-    meta: ResponseMeta | null,
-  ) {
+  constructor(fields: SearchFields) {
     this.id = fields.id;
     this.language = fields.language;
     this.region = fields.region;
@@ -142,6 +135,26 @@ export class SearchModel implements Search {
     this.createdAt = fields.createdAt;
     this.updatedAt = fields.updatedAt;
     this.cachedAt = fields.cachedAt;
+  }
+
+  get isDeleted(): boolean {
+    return this.deleted;
+  }
+}
+
+/** A search, with its queries. */
+export class SearchModel extends SearchBase implements Search {
+  readonly queries: readonly Query[];
+  declare readonly meta: ResponseMeta | null;
+  readonly #queriesPresent: boolean;
+
+  constructor(
+    fields: SearchFields,
+    queries: readonly Query[],
+    queriesPresent: boolean,
+    meta: ResponseMeta | null,
+  ) {
+    super(fields);
     this.queries = queries;
     this.#queriesPresent = queriesPresent;
     defineMeta(this, meta);
@@ -157,10 +170,6 @@ export class SearchModel implements Search {
     return this.#queriesPresent;
   }
 
-  get isDeleted(): boolean {
-    return this.deleted;
-  }
-
   /** Returns a copy with other metadata. */
   withMeta(meta: ResponseMeta | null): SearchModel {
     return new SearchModel(this, this.queries, this.#queriesPresent, meta);
@@ -174,37 +183,12 @@ export class SearchModel implements Search {
 }
 
 /** A search history item. */
-export class SearchSummaryModel implements SearchSummary {
-  readonly id: string;
-  readonly language: Language | null;
-  readonly region: Region | null;
-  readonly coordinates: Coordinates | null;
-  readonly status: SearchStatus | null;
-  readonly deleted: boolean;
-  readonly depth: number | null;
-  readonly cached: boolean | null;
-  readonly createdAt: Date;
-  readonly updatedAt: Date;
-  readonly cachedAt: Date | null;
+export class SearchSummaryModel extends SearchBase implements SearchSummary {
   readonly terms: readonly string[];
 
   constructor(fields: SearchFields, terms: readonly string[]) {
-    this.id = fields.id;
-    this.language = fields.language;
-    this.region = fields.region;
-    this.coordinates = fields.coordinates;
-    this.status = fields.status;
-    this.deleted = fields.deleted;
-    this.depth = fields.depth;
-    this.cached = fields.cached;
-    this.createdAt = fields.createdAt;
-    this.updatedAt = fields.updatedAt;
-    this.cachedAt = fields.cachedAt;
+    super(fields);
     this.terms = terms;
-  }
-
-  get isDeleted(): boolean {
-    return this.deleted;
   }
 }
 

@@ -102,6 +102,29 @@ export function outcomeUnknownMessage(input: {
   return `${lead}${detail} ${ask} ${resend}${requestSuffix(input.identity)}`;
 }
 
+/** Builds the message of a call whose time limit passed before a response arrived. */
+export function deadlineMessage(identity: RequestIdentity): string {
+  return `The call's time limit passed before a response arrived.${requestSuffix(identity)}`;
+}
+
+/** Builds the message of an attempt that got no whole response. */
+export function connectionMessage(timedOut: boolean, identity: RequestIdentity): string {
+  return (
+    (timedOut ? 'The request timed out.' : 'No response from the AlsoAsked API.') +
+    requestSuffix(identity)
+  );
+}
+
+/** Builds the message of a 3xx response, which the SDK never follows. */
+export function redirectMessage(location: string | null, identity: RequestIdentity): string {
+  return (
+    (location === null
+      ? 'The API redirected without a Location header; redirects are never followed.'
+      : `The API redirected to ${location}; redirects are never followed.`) +
+    requestSuffix(identity)
+  );
+}
+
 /** Builds the message of a wait that outlived its bound. */
 export function waitTimeoutMessage(searchId: string, identity: RequestIdentity | null): string {
   return `Search ${searchId} is still running. Call waitForSearch(${JSON.stringify(searchId)}) to keep waiting; don't perform it again.${identity === null ? '' : requestSuffix(identity)}`;

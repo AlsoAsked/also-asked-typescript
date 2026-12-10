@@ -6,24 +6,35 @@ import {
   ValidationError,
 } from '../errors/api.ts';
 import type { SearchOutcomeUnknownError } from '../errors/search.ts';
-import type { UnexpectedResponseError } from '../errors/transport.ts';
+import {
+  APIConnectionError,
+  APITimeoutError,
+  type UnexpectedResponseError,
+} from '../errors/transport.ts';
 import type { ResponseMeta } from '../models.ts';
-import type { Exchange, SearchState } from './call.ts';
+import type { Exchange, PendingPost } from './call.ts';
 import { decodeFieldErrors, typedBody } from './decode.ts';
+import { LIVE_BASE_URL } from './defaults.ts';
 import {
   metaFields,
   outcomeUnknownError,
   TYPED_ERRORS,
   unexpectedResponseError,
+  waitTimeoutError,
 } from './failures.ts';
 import { makeError, setFields } from './make-error.ts';
 import {
   bodyExcerpt,
+  connectionMessage,
+  deadlineMessage,
   decodeFailureMessage,
   type RequestIdentity,
+  redirectMessage,
   requestSuffix,
 } from './messages.ts';
+import { isRetryableServerStatus } from './policy.ts';
 import { parseRetryAfter, type Reply, responseMeta } from './reply.ts';
+import type { FailedSent } from './transport.ts';
 
 const PROVES_NO_SEARCH: ReadonlySet<string> = new Set([
   'invalid_body',
@@ -31,8 +42,7 @@ const PROVES_NO_SEARCH: ReadonlySet<string> = new Set([
   'validation',
   'idempotency_key_mismatch',
 ]);
-const UNKNOWN_ENDPOINT_HINT =
-  ' Check that the base URL includes the API version, for example https://alsoaskedapi.com/v1.1.';
+const UNKNOWN_ENDPOINT_HINT = ` Check that the base URL includes the API version, for example ${LIVE_BASE_URL}.`;
 
 /**
  * Returns the response's metadata, with the search's key and whether the server replayed it.
@@ -136,7 +146,7 @@ function classifyResponse(
   bodyType: string | null,
   body: Readonly<Record<string, unknown>> | null,
 ): Classified {
-  let retryable = reply.status >= 500 && reply.status !== 525 && reply.status !== 526;
+  let retryable = isRetryableServerStatus(reply.status);
   if (bodyType === null) {
     return reply.status === 429
       ? { errorClass: RateLimitError, retryable: true, typedMessage: null }
@@ -152,9 +162,15 @@ function classifyResponse(
   return { errorClass, retryable, typedMessage: typeof raw === 'string' ? raw : null };
 }
 
-/** Builds and raises the errors that come from received responses. */
+/**
+ * Builds every error a request can end with, from the exchange and the response it ended on: the contract's
+ * typed and untyped API errors, the unusable-response and redirect errors, the timeouts and connection
+ * failures, and the outcome-unknown wrapper of a search POST. The message text lives in `messages.ts`, the
+ * field assembly of the search errors in `failures.ts` and the construction itself in `make-error.ts`.
+ */
 export class ResponseErrors {
   readonly #now: () => number;
+  readonly #parsed = new WeakMap<Reply, ReturnType<typeof typedBody>>();
 
   constructor(now: () => number) {
     this.#now = now;
@@ -165,9 +181,14 @@ export class ResponseErrors {
     return { ...exchange.identity(), lastResponseAt: reply.arrivedAt };
   }
 
-  /** Returns the body's `status` when it is a string. */
-  typedStatus(reply: Reply): string | null {
-    return typedBody(reply.body).type;
+  /** Returns the error body's `status` and its object, parsing the body once per response. */
+  typed(reply: Reply): ReturnType<typeof typedBody> {
+    let parsed = this.#parsed.get(reply);
+    if (parsed === undefined) {
+      parsed = typedBody(reply.body);
+      this.#parsed.set(reply, parsed);
+    }
+    return parsed;
   }
 
   /** Returns the parsed Retry-After, in milliseconds. */
@@ -185,14 +206,14 @@ export class ResponseErrors {
   errorFor(reply: Reply, exchange: Exchange): Error {
     const { spec } = exchange;
     let identity = this.identityOf(reply, exchange);
-    const state = spec.searchState;
+    const pending = exchange.ambiguousPost;
     if (reply.status >= 300 && reply.status < 400) {
-      const redirect = this.unexpected(reply, exchange, null, null, identity);
-      return exchange.isPost && state?.ambiguous === true && spec.idempotencyKey !== null
-        ? this.outcomeUnknown(state, redirect, reply, exchange.attemptNumber, identity)
-        : redirect;
+      const redirect = this.unexpected(reply, exchange, { identity });
+      return pending === null
+        ? redirect
+        : this.outcomeUnknown(exchange, pending, reply, redirect, identity);
     }
-    const { type: bodyType, object: body } = typedBody(reply.body);
+    const { type: bodyType, object: body } = this.typed(reply);
     const retryAfter = this.retryAfter(reply);
     let meta = metaOf(reply, spec.idempotencyKey);
     if (meta.rayId === undefined && body !== null && typeof body['ray_id'] === 'string') {
@@ -206,10 +227,7 @@ export class ResponseErrors {
       (classified.typedMessage ?? untypedMessage(reply, body, retryAfter)) +
       trailingHint(classified.errorClass, classified.typedMessage, reply, body, retryAfter) +
       requestSuffix(identity);
-    if (state !== null) {
-      state.lastMeta = meta;
-      state.lastIdentity = identity;
-    }
+    exchange.searchState?.rememberResponse(meta, identity);
     const error = makeError(classified.errorClass, message, {
       statusCode: reply.status,
       type: bodyType,
@@ -222,45 +240,42 @@ export class ResponseErrors {
       retryable: classified.retryable,
       retryAfter: retryAfter ?? undefined,
       ...metaFields(meta),
-      searchId: spec.searchId ?? state?.searchId ?? undefined,
+      searchId: exchange.searchId ?? undefined,
     });
     if (error instanceof MethodNotAllowedError) {
       setFields(error, { allow: reply.header('Allow') ?? undefined });
     } else if (error instanceof ValidationError) {
       setFields(error, { fieldErrors: decodeFieldErrors(body?.['errors']) });
     }
-    if (
-      exchange.isPost &&
-      state?.ambiguous === true &&
-      spec.idempotencyKey !== null &&
-      !(bodyType !== null && PROVES_NO_SEARCH.has(bodyType))
-    ) {
-      return this.outcomeUnknown(state, error, reply, exchange.attemptNumber, identity);
+    if (pending !== null && !(bodyType !== null && PROVES_NO_SEARCH.has(bodyType))) {
+      return this.outcomeUnknown(exchange, pending, reply, error, identity);
     }
     return error;
   }
 
-  /** Builds the error for a response the SDK can't use: a 3xx, or a body that doesn't decode. */
+  /**
+   * Builds the error for a response the SDK can't use: a 3xx, or a body that doesn't decode.
+   *
+   * @param reply - The response.
+   * @param exchange - The request it answered.
+   * @param detail - The decode failure as `cause`; the key a POST must be resent with, named in the message;
+   * and the identity to report, when the caller has already refined it.
+   */
   unexpected(
     reply: Reply,
     exchange: Exchange,
-    cause: unknown,
-    resendKey: string | null = null,
-    identity: RequestIdentity = this.identityOf(reply, exchange),
+    detail: {
+      readonly cause?: unknown;
+      readonly resendKey?: string | null;
+      readonly identity?: RequestIdentity;
+    } = {},
   ): UnexpectedResponseError {
     const { spec } = exchange;
-    const state = spec.searchState;
-    let message: string;
-    if (reply.status >= 300 && reply.status < 400) {
-      const location = reply.header('Location');
-      message =
-        (location === null
-          ? 'The API redirected without a Location header; redirects are never followed.'
-          : `The API redirected to ${location}; redirects are never followed.`) +
-        requestSuffix(identity);
-    } else {
-      message = decodeFailureMessage(reply.status, identity, resendKey);
-    }
+    const identity = detail.identity ?? this.identityOf(reply, exchange);
+    const message =
+      reply.status >= 300 && reply.status < 400
+        ? redirectMessage(reply.header('Location'), identity)
+        : decodeFailureMessage(reply.status, identity, detail.resendKey ?? null);
     return unexpectedResponseError(message, {
       status: reply.status,
       identity,
@@ -271,23 +286,98 @@ export class ResponseErrors {
       excerpt: bodyExcerpt(reply.body),
       location: reply.header('Location'),
       retryAfter: this.retryAfter(reply),
-      searchId: state?.searchId ?? null,
-      cause,
+      searchId: exchange.searchId,
+      cause: detail.cause,
     });
   }
 
-  /** Wraps the last error of an ambiguous POST /search in the outcome-unknown error. */
+  /**
+   * Builds the error of a call whose time limit passed.
+   *
+   * @param exchange - The request that ran out of time.
+   * @param reply - The last response, or null when none arrived.
+   * @returns A wait-timeout error once the search is known, an outcome-unknown error for an ambiguous POST, the
+   * 429's own error for a rate-limited call, and a timeout otherwise.
+   */
+  deadline(exchange: Exchange, reply: Reply | null): Error {
+    const { spec } = exchange;
+    const state = exchange.searchState;
+    const knownId = exchange.searchId;
+    if (knownId !== null) {
+      const meta = reply === null ? null : metaOf(reply, spec.idempotencyKey);
+      return waitTimeoutError(knownId, {
+        key: spec.idempotencyKey,
+        lastSearch: state?.lastSearch ?? null,
+        identity: exchange.attemptNumber > 0 ? exchange.identity() : null,
+        meta: meta ?? state?.lastMeta ?? null,
+        retryAfter: reply === null ? null : this.retryAfter(reply),
+      });
+    }
+    // Only a POST whose outcome is unknown can end this way; once the search ID is known, a wait ends above.
+    const pending = exchange.ambiguousPost;
+    if (pending !== null) {
+      return this.outcomeUnknown(exchange, pending, reply, undefined);
+    }
+    if (reply?.status === 429) {
+      return this.errorFor(reply, exchange);
+    }
+    return makeError(APITimeoutError, deadlineMessage(exchange.identity()), {
+      requestIds: exchange.requestIds,
+      rayIds: exchange.rayIds,
+      attempts: exchange.attemptNumber,
+      idempotencyKey: spec.idempotencyKey ?? undefined,
+    });
+  }
+
+  /**
+   * Builds the error of an attempt that got no whole response, once the retries are used up.
+   *
+   * @param exchange - The request.
+   * @param sent - The failed attempt.
+   * @returns A timeout or connection error; an outcome-unknown error for an ambiguous POST.
+   */
+  connection(exchange: Exchange, sent: FailedSent): Error {
+    const { spec } = exchange;
+    const reply = sent.kind === 'partial' ? sent.reply : null;
+    const meta = reply === null ? null : metaOf(reply, spec.idempotencyKey);
+    const failure = makeError(
+      sent.timedOut ? APITimeoutError : APIConnectionError,
+      connectionMessage(sent.timedOut, exchange.identity()),
+      {
+        requestIds: exchange.requestIds,
+        rayIds: exchange.rayIds,
+        attempts: exchange.attemptNumber,
+        idempotencyKey: spec.idempotencyKey ?? undefined,
+        searchId: exchange.searchId ?? undefined,
+        ...metaFields(meta),
+      },
+      sent.error,
+    );
+    const pending = exchange.ambiguousPost;
+    return pending === null ? failure : this.outcomeUnknown(exchange, pending, reply, failure);
+  }
+
+  /**
+   * Wraps the last error of an ambiguous POST /search in the outcome-unknown error.
+   *
+   * @param exchange - The POST.
+   * @param pending - Its search state and key.
+   * @param reply - The last response, or null when none arrived.
+   * @param cause - The error the POST ended with.
+   * @param identity - The identity to report; the exchange's own by default.
+   * @returns The error to throw.
+   */
   outcomeUnknown(
-    state: SearchState,
-    cause: unknown,
+    exchange: Exchange,
+    pending: PendingPost,
     reply: Reply | null,
-    attempts: number,
-    identity: RequestIdentity,
+    cause: unknown,
+    identity: RequestIdentity = exchange.identity(),
   ): SearchOutcomeUnknownError {
-    return outcomeUnknownError(state, {
-      attempts,
+    return outcomeUnknownError(pending, {
+      attempts: exchange.attemptNumber,
       identity,
-      meta: reply === null ? null : metaOf(reply, state.idempotencyKey),
+      meta: reply === null ? null : metaOf(reply, pending.key),
       retryAfter: reply === null ? null : this.retryAfter(reply),
       cause,
     });
