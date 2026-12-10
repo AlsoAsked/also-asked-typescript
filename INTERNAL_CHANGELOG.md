@@ -55,6 +55,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- The conformance submodule moves to `contract-v1.1.12`, which doesn't run `wire/compressed-body-short#gzip-no-trailer` for
+  TypeScript, so `conformance-skips.json` is empty.
 - `validateTerms` rejects a sparse array, and the coverage floor names `request-errors.ts` again; the agent notes now
   ask for an `INTERNAL_CHANGELOG.md` entry with each change.
 - `validateTerms` checks every term with `every` and a type predicate and returns the caller's array, which
