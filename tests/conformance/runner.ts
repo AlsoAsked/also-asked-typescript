@@ -947,7 +947,7 @@ function traceOf(fake: InProcessFetch, played: Played): Json {
     elapsed: round(played.elapsed),
     requests: fake.log.map((entry) => ({
       request: entry.request,
-      at: round((entry.mono - played.startMono) / 1000),
+      at: round((entry.mono - (entry.origin ?? played.startMono)) / 1000),
     })),
     steps,
   };

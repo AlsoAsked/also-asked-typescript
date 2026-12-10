@@ -119,7 +119,7 @@ export class InProcessFetch {
   readonly exchanges: Json[];
   readonly unexpected: string[] = [];
   /** Each request as it arrived, with the virtual monotonic time (ms): the in-process trace's requests. */
-  readonly log: { request: string; mono: number }[] = [];
+  readonly log: { request: string; mono: number; origin: number | null }[] = [];
   readonly #scenario: Json;
   readonly #clock: VirtualClock;
   readonly #basePath: string;
@@ -215,16 +215,18 @@ export class InProcessFetch {
     const query = new URLSearchParams(
       [...url.searchParams.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     ).toString();
-    this.log.push({
-      request: `${method} ${path}${query === '' ? '' : `?${query}`}`,
-      mono: this.#clock.mono,
-    });
     const headers = lowerHeaders(init);
     const exchange = this.#next(method, path, headers.get('idempotency-key'));
     if (exchange === null) {
       this.unexpected.push(`${method} ${url.pathname}`);
       return new Response('{"message":"unexpected"}', { status: 418 });
     }
+    const lane = exchange.lane === undefined ? undefined : Number(exchange.lane);
+    this.log.push({
+      request: `${method} ${path}${query === '' ? '' : `?${query}`}`,
+      mono: this.#clock.mono,
+      origin: lane === undefined ? null : (this.#laneStarted.get(lane) ?? 0),
+    });
     const problems = this.#check(exchange, method, path, url, headers, init);
     exchange.failures = [...(exchange.failures ?? []), ...problems];
     return await this.#reply(exchange, init?.signal ?? undefined);
