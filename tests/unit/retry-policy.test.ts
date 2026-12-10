@@ -41,6 +41,31 @@ describe('retry policy', () => {
     }
   });
 
+  it('waits out a 409 only when its status is idempotency_key_in_progress', () => {
+    const classifyConflict = (typedStatus: string | null) =>
+      classify(
+        {
+          status: 409,
+          typedStatus,
+          isPost: true,
+          poll: false,
+          retryAfter: null,
+          retryNumber: 1,
+          conflictAttempt: 1,
+          maxRetryWait: 60_000,
+        },
+        () => 0,
+      );
+    expect(classifyConflict('idempotency_key_in_progress')).toMatchObject({
+      kind: 'retry',
+      ambiguous: true,
+      conflict: true,
+    });
+    // An HTML body or JSON without a status has no type; another status is not the conflict either.
+    expect(classifyConflict(null)).toEqual({ kind: 'raise' });
+    expect(classifyConflict('conflict')).toEqual({ kind: 'raise' });
+  });
+
   it('treats a typed internal_server 500 on a POST as not ambiguous', () => {
     const action = classify(
       {
