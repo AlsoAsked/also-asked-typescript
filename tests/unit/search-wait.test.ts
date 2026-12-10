@@ -241,3 +241,46 @@ describe('search inputs from JavaScript', () => {
     expect(() => client.iterateSearches({ count: 1.5 })).toThrow(InvalidArgumentError);
   });
 });
+
+describe('a signal of null', () => {
+  it('is an argument error on every call, before anything is sent', async () => {
+    const { client, requests } = scripted([{ body: RUNNING }]);
+    const signal = null as never;
+    await expect(client.getAccount({ signal })).rejects.toBeInstanceOf(InvalidArgumentError);
+    await expect(client.listSearches({ signal })).rejects.toBeInstanceOf(InvalidArgumentError);
+    await expect(client.getSearch(SEARCH.id, { signal })).rejects.toBeInstanceOf(
+      InvalidArgumentError,
+    );
+    await expect(client.deleteSearch(SEARCH.id, { signal })).rejects.toBeInstanceOf(
+      InvalidArgumentError,
+    );
+    await expect(client.performSearch('x', { signal })).rejects.toBeInstanceOf(
+      InvalidArgumentError,
+    );
+    await expect(client.startSearch('x', { signal })).rejects.toBeInstanceOf(InvalidArgumentError);
+    await expect(client.waitForSearch(SEARCH.id, { signal })).rejects.toBeInstanceOf(
+      InvalidArgumentError,
+    );
+    expect(() => client.iterateSearches({ signal })).toThrow(InvalidArgumentError);
+    expect(requests).toHaveLength(0);
+  });
+});
+
+describe('a wait whose sleep overruns the bound', () => {
+  it('still names the POST’s request ID in the error’s message', async () => {
+    const { client } = scripted(
+      [{ status: 200, body: RUNNING, headers: { 'x-request-id': 'post-request' } }],
+      {},
+      (clock) => ({
+        sleep: async (ms, signal) => {
+          await clock.sleep(ms + 5, signal);
+        },
+      }),
+    );
+    const error = await client
+      .performSearch('x', { waitTimeout: 5001 })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchWaitTimeoutError);
+    expect((error as Error).message).toContain('post-request');
+  });
+});

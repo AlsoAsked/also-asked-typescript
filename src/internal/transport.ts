@@ -115,12 +115,13 @@ export class Transport {
   }
 
   #headers(exchange: Exchange, hasBody: boolean): Record<string, string> {
-    // Built from entries because header names aren't camelCase, which the naming rule checks in literals.
-    const headers: Record<string, string> = Object.fromEntries([
-      ['Accept', 'application/json'],
-      ['User-Agent', this.#config.userAgent],
-      ['X-Api-Key', this.#config.apiKey],
-    ]);
+    // biome-ignore-start lint/style/useNamingConvention: HTTP header names aren't camelCase
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'User-Agent': this.#config.userAgent,
+      'X-Api-Key': this.#config.apiKey,
+    };
+    // biome-ignore-end lint/style/useNamingConvention: HTTP header names aren't camelCase
     if (hasBody) {
       headers['Content-Type'] = 'application/json';
     }

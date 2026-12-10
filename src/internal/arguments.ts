@@ -25,6 +25,7 @@ const OPTIONAL_INPUTS = [
   'coordinates',
   'idempotencyKey',
   'waitTimeout',
+  'signal',
 ] as const;
 
 /**
@@ -39,6 +40,20 @@ export function rejectNullInputs(options: object): void {
       throw invalidArgument(name, `${name} must be left out or have a value, not null.`);
     }
   }
+}
+
+/**
+ * Refuses a `null` signal, which `AbortSignal.any` would reject with a raw `TypeError`.
+ *
+ * @param signal - The call's `signal`, which a JavaScript caller may have set to `null`.
+ * @returns The signal.
+ * @throws {@link InvalidArgumentError} when it is `null`.
+ */
+export function validateSignal(signal: AbortSignal | null | undefined): AbortSignal | undefined {
+  if (signal === null) {
+    throw invalidArgument('signal', 'signal must be left out or be an AbortSignal, not null.');
+  }
+  return signal;
 }
 
 /**
