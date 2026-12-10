@@ -5,6 +5,10 @@ import { LIVE_BASE_URL, MAX_RETRIES, MAX_RETRY_WAIT, SANDBOX_BASE_URL } from './
 import { makeError } from './make-error.ts';
 import { userAgent } from './user-agent.ts';
 
+const UNRECOGNISED_PREFIX = "The API key's prefix isn't recognised; pass baseUrl to use it.";
+const LOOPBACK_V4 = /^127(?:\.\d{1,3}){3}$/u;
+const LOOPBACK_V6 = /^0*:0*:0*:0*:0*:0*:0*:0*1$/u;
+const URL_DELIMITER = /[/?#]/u;
 const CONTROL_PATTERN = /\p{Cc}/u;
 const SPACE_OR_CONTROL_PATTERN = /[\s\p{Cc}]/u;
 // `fetch` sends only these in a header: visible ASCII for a key, and ASCII with spaces for a User-Agent suffix.
@@ -26,15 +30,15 @@ function configurationError(message: string): ConfigurationError {
   return makeError(ConfigurationError, message);
 }
 
-const LOOPBACK_V4 = /^127(?:\.\d{1,3}){3}$/u;
-const LOOPBACK_V6 = /^0*:0*:0*:0*:0*:0*:0*:0*1$/u;
-const URL_DELIMITER = /[/?#]/u;
-
 function isLoopback(host: string): boolean {
   const bare = host.startsWith('[') ? host.slice(1, -1) : host;
   return bare === 'localhost' || bare === '::1' || LOOPBACK_V4.test(bare) || LOOPBACK_V6.test(bare);
 }
 
+/**
+ * Whether the URL has no path. It reads the raw text, because the parsed `URL` gives `https://host` the path `/`
+ * and so can't tell it from `https://host/`.
+ */
 function hasEmptyPath(candidate: string): boolean {
   const authority = candidate.slice(candidate.indexOf('//') + 2);
   const end = authority.search(URL_DELIMITER);
@@ -86,9 +90,9 @@ function inferEnvironment(apiKey: string): Environment | null {
   return null;
 }
 
-function validateNonNegative(name: string, value: number | undefined): number | null {
+function validateNonNegative(name: string, value: number | undefined): number | undefined {
   if (value === undefined) {
-    return null;
+    return undefined;
   }
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
     throw configurationError(`${name} must be a finite number of milliseconds, at least zero.`);
@@ -131,7 +135,7 @@ function resolveEnvironment(apiKey: string, options: ClientOptions): Environment
     throw configurationError(`The API key is for ${inferred}, not ${options.environment}.`);
   }
   if (inferred === null && options.baseUrl === undefined) {
-    throw configurationError("The API key's prefix isn't recognised; pass baseUrl to use it.");
+    throw configurationError(UNRECOGNISED_PREFIX);
   }
   return options.environment;
 }
@@ -161,7 +165,7 @@ export function makeConfig(apiKey: string, options: ClientOptions): ClientConfig
   let baseUrl: string;
   if (options.baseUrl === undefined) {
     if (environment === null) {
-      throw configurationError("The API key's prefix isn't recognised; pass baseUrl to use it.");
+      throw configurationError(UNRECOGNISED_PREFIX);
     }
     baseUrl = environment === Environment.LIVE ? LIVE_BASE_URL : SANDBOX_BASE_URL;
   } else {
@@ -171,7 +175,7 @@ export function makeConfig(apiKey: string, options: ClientOptions): ClientConfig
     apiKey,
     environment,
     baseUrl,
-    requestTimeout,
+    requestTimeout: requestTimeout ?? null,
     maxRetries,
     maxRetryWait,
     userAgent: userAgent(suffix),

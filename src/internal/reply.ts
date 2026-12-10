@@ -1,4 +1,5 @@
 import type { RateLimit, ResponseMeta } from '../models.ts';
+import { type TypedBody, typedBody } from './decode.ts';
 
 const DIGITS = /^[0-9]+$/u;
 const HTTP_DATE =
@@ -8,8 +9,9 @@ const HTTP_DATE =
 export class Reply {
   readonly status: number;
   readonly headers: readonly (readonly [string, string])[];
-  body: Uint8Array;
-  arrivedAt: number;
+  readonly body: Uint8Array;
+  readonly arrivedAt: number;
+  #typed: TypedBody | undefined;
 
   constructor(
     status: number,
@@ -21,6 +23,17 @@ export class Reply {
     this.headers = headers;
     this.body = body;
     this.arrivedAt = arrivedAt;
+  }
+
+  /** The body as an error body: its string `status` and its object, parsed once. */
+  get typed(): TypedBody {
+    this.#typed ??= typedBody(this.body);
+    return this.#typed;
+  }
+
+  /** Whether the status is a 3xx, which the SDK never follows. */
+  get isRedirect(): boolean {
+    return this.status >= 300 && this.status < 400;
   }
 
   /** Returns the first value of a header, matched case-insensitively. */

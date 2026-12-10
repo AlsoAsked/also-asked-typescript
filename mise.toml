@@ -20,11 +20,11 @@ description = "Install the JavaScript tools from yarn.lock"
 run = "$YARN install --immutable"
 
 [tasks.fmt]
-description = "Format the code and JSON, and regenerate the locale constants and README snippets"
+description = "Format the code and JSON, and regenerate the locale constants and the README and llms.txt snippets"
 run = [
   "$YARN locales",
   "$YARN format",
-  "python3 conformance/tools/snippets.py write --language typescript --target README.md --no-coverage",
+  "python3 conformance/tools/snippets.py write --language typescript --no-coverage",
 ]
 
 [tasks.lint-shared]
@@ -42,7 +42,7 @@ run = [
   "python3 conformance/tools/sync_shared.py --check .",
   "python3 conformance/ci/release/check_template.py .",
   "python3 conformance/tools/readme_check.py README.md --language typescript --pre-release",
-  "python3 conformance/tools/snippets.py check --language typescript --target README.md",
+  "python3 conformance/tools/snippets.py check --language typescript",
 ]
 
 [tasks.lint]

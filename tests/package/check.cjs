@@ -59,7 +59,7 @@ function checkMatrix(copies) {
   return checks;
 }
 
-/** The named cases of plan step 3, the refusals and an app's own subclass. */
+/** The named cases: the refusals and an app's own subclass. */
 function checkCases({ esm, cjs }) {
   const cases = [
     () => new cjs.RateLimitError('rate limited') instanceof esm.RateLimitError,

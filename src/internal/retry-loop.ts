@@ -1,8 +1,7 @@
-import type { Outcome, RequestSpec } from './call.ts';
-import { Exchange, requestSpec } from './call.ts';
+import { Exchange, type Outcome, type RequestSpec, requestSpec } from './call.ts';
 import { type Action, type Bound, backoff, boundedDelay, classify } from './policy.ts';
 import type { Reply } from './reply.ts';
-import { metaOf, type ResponseErrors } from './response-errors.ts';
+import { metaOf, type RequestErrors } from './request-errors.ts';
 import type { Seams } from './seams.ts';
 import type { FailedSent, Sent, Transport } from './transport.ts';
 
@@ -17,10 +16,10 @@ const RETRIED: Step = { kind: 'retried' };
 /** Sends a request with the contract's retry policy, one attempt at a time over a {@link Transport}. */
 export class RetryLoop {
   readonly #transport: Transport;
-  readonly #errors: ResponseErrors;
+  readonly #errors: RequestErrors;
   readonly #seams: Seams;
 
-  constructor(transport: Transport, errors: ResponseErrors, seams: Seams) {
+  constructor(transport: Transport, errors: RequestErrors, seams: Seams) {
     this.#transport = transport;
     this.#errors = errors;
     this.#seams = seams;
@@ -98,7 +97,7 @@ export class RetryLoop {
     return classify(
       {
         status: reply.status,
-        typedStatus: this.#errors.typed(reply).type,
+        typedStatus: reply.typed.type,
         isPost: exchange.isPost,
         poll: exchange.isPoll,
         retryAfter: this.#errors.retryAfter(reply),
@@ -173,11 +172,10 @@ export class RetryLoop {
     const searchId = spec.deleteSearchId;
     if (
       searchId === null ||
-      spec.method !== 'DELETE' ||
       reply.status !== 404 ||
       exchange.attemptNumber <= 1 ||
       !exchange.lastFailureRetryable ||
-      this.#errors.typed(reply).type !== 'not_found'
+      reply.typed.type !== 'not_found'
     ) {
       return false;
     }
@@ -198,7 +196,7 @@ export class RetryLoop {
           },
         ),
       );
-      return this.#errors.typed(confirmation).object?.['deleted'] === true;
+      return confirmation.typed.object?.['deleted'] === true;
     } catch (error) {
       if (spec.signal?.aborted === true) {
         throw error;

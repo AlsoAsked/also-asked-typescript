@@ -236,16 +236,19 @@ export function parseJson(body: Uint8Array): unknown {
   }
 }
 
+/** The `status` of an error body, when it is a string, and the body when it is an object. */
+export interface TypedBody {
+  readonly type: string | null;
+  readonly object: JsonObject | null;
+}
+
 /**
  * Reads the `status` of a typed error body, and the decoded object.
  *
  * @param body - The response body.
  * @returns The type, null when the body isn't an object with a string `status`, and the object.
  */
-export function typedBody(body: Uint8Array): {
-  readonly type: string | null;
-  readonly object: JsonObject | null;
-} {
+export function typedBody(body: Uint8Array): TypedBody {
   try {
     const wire = parseJson(body);
     if (!isObject(wire)) {

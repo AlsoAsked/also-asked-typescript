@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AlsoAskedClient, ConfigurationError } from '../../src/index.ts';
-import { scripted } from './support.ts';
+import { ACCOUNT, listen, scripted } from './support.ts';
 
 describe('construction', () => {
   it('exposes a newIdempotencyKey that is a UUID v4', () => {
@@ -32,5 +32,30 @@ describe('configuration', () => {
     client.close();
     client.close();
     expect((await client.getAccount()).credits).toBe(1);
+  });
+
+  describe('from the environment', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('reads the key and base URL from the environment', async () => {
+      const server = await listen((_request, response) => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(ACCOUNT));
+      });
+      try {
+        vi.stubEnv('ALSOASKED_API_KEY', 'aa-sandbox-env0000000000000000');
+        vi.stubEnv('ALSOASKED_BASE_URL', server.base);
+        expect((await AlsoAskedClient.fromEnv().getAccount()).credits).toBe(110);
+      } finally {
+        await server.close();
+      }
+    });
+
+    it('refuses to construct without a key in the environment', () => {
+      vi.stubEnv('ALSOASKED_API_KEY', undefined);
+      expect(() => AlsoAskedClient.fromEnv()).toThrow(ConfigurationError);
+    });
   });
 });

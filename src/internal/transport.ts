@@ -4,8 +4,7 @@ import type { ClientConfig } from './config.ts';
 import { REQUEST_TIMEOUT_OTHER } from './defaults.ts';
 import { endsBeforeJsonDoes } from './json-scan.ts';
 import { Reply } from './reply.ts';
-import type { Seams } from './seams.ts';
-import { abortReason, raceAbort } from './seams.ts';
+import { abortReason, raceAbort, type Seams } from './seams.ts';
 
 /** The reason an attempt's own timer aborted it: the time to headers or the body inactivity limit passed. */
 class AttemptTimeout extends Error {

@@ -13,7 +13,7 @@ import {
 } from '../errors/transport.ts';
 import type { ResponseMeta } from '../models.ts';
 import type { Exchange, PendingPost } from './call.ts';
-import { decodeFieldErrors, typedBody } from './decode.ts';
+import { decodeFieldErrors } from './decode.ts';
 import { LIVE_BASE_URL } from './defaults.ts';
 import {
   metaFields,
@@ -22,7 +22,7 @@ import {
   unexpectedResponseError,
   waitTimeoutError,
 } from './failures.ts';
-import { makeError, setFields } from './make-error.ts';
+import { type ErrorClass, makeError, setFields } from './make-error.ts';
 import {
   bodyExcerpt,
   connectionMessage,
@@ -114,7 +114,7 @@ function statesWait(
 }
 
 function trailingHint(
-  errorClass: new (message: string) => APIError,
+  errorClass: ErrorClass<APIError>,
   typedMessage: string | null,
   reply: Reply,
   body: Readonly<Record<string, unknown>> | null,
@@ -136,7 +136,7 @@ function trailingHint(
 }
 
 interface Classified {
-  readonly errorClass: new (message: string) => APIError;
+  readonly errorClass: ErrorClass<APIError>;
   readonly retryable: boolean;
   readonly typedMessage: string | null;
 }
@@ -168,9 +168,8 @@ function classifyResponse(
  * failures, and the outcome-unknown wrapper of a search POST. The message text lives in `messages.ts`, the
  * field assembly of the search errors in `failures.ts` and the construction itself in `make-error.ts`.
  */
-export class ResponseErrors {
+export class RequestErrors {
   readonly #now: () => number;
-  readonly #parsed = new WeakMap<Reply, ReturnType<typeof typedBody>>();
 
   constructor(now: () => number) {
     this.#now = now;
@@ -179,16 +178,6 @@ export class ResponseErrors {
   /** Returns the identity of the request a response answered. */
   identityOf(reply: Reply, exchange: Exchange): RequestIdentity {
     return { ...exchange.identity(), lastResponseAt: reply.arrivedAt };
-  }
-
-  /** Returns the error body's `status` and its object, parsing the body once per response. */
-  typed(reply: Reply): ReturnType<typeof typedBody> {
-    let parsed = this.#parsed.get(reply);
-    if (parsed === undefined) {
-      parsed = typedBody(reply.body);
-      this.#parsed.set(reply, parsed);
-    }
-    return parsed;
   }
 
   /** Returns the parsed Retry-After, in milliseconds. */
@@ -207,13 +196,13 @@ export class ResponseErrors {
     const { spec } = exchange;
     let identity = this.identityOf(reply, exchange);
     const pending = exchange.ambiguousPost;
-    if (reply.status >= 300 && reply.status < 400) {
+    if (reply.isRedirect) {
       const redirect = this.unexpected(reply, exchange, { identity });
       return pending === null
         ? redirect
         : this.outcomeUnknown(exchange, pending, reply, redirect, identity);
     }
-    const { type: bodyType, object: body } = this.typed(reply);
+    const { type: bodyType, object: body } = reply.typed;
     const retryAfter = this.retryAfter(reply);
     let meta = metaOf(reply, spec.idempotencyKey);
     if (meta.rayId === undefined && body !== null && typeof body['ray_id'] === 'string') {
@@ -272,10 +261,9 @@ export class ResponseErrors {
   ): UnexpectedResponseError {
     const { spec } = exchange;
     const identity = detail.identity ?? this.identityOf(reply, exchange);
-    const message =
-      reply.status >= 300 && reply.status < 400
-        ? redirectMessage(reply.header('Location'), identity)
-        : decodeFailureMessage(reply.status, identity, detail.resendKey ?? null);
+    const message = reply.isRedirect
+      ? redirectMessage(reply.header('Location'), identity)
+      : decodeFailureMessage(reply.status, identity, detail.resendKey ?? null);
     return unexpectedResponseError(message, {
       status: reply.status,
       identity,

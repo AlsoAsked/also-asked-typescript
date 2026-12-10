@@ -1,5 +1,5 @@
 // Runs the packed tarball in workerd, the Cloudflare Workers runtime, through Miniflare: the Worker verifies a
-// signed webhook with the request overload and makes an account call through the global `fetch`.
+// signed webhook with the request overload and makes an account call through an injected `httpClient`.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { Miniflare } from 'miniflare';

@@ -1,5 +1,5 @@
-// The runtimes check: the packed tarball on Node.js, Bun and Deno. It runs an account call and
-// a search through an injected `fetch`, then verifies a signed webhook through the raw and the request overloads.
+// The runtimes check: the packed tarball on Node.js, Bun and Deno. It makes an account call
+// through an injected `fetch`, then verifies a signed webhook through the raw and the request overloads.
 // Run it as `node smoke.mjs`, `bun smoke.mjs` or `deno run smoke.mjs`.
 import assert from 'node:assert/strict';
 import { AlsoAskedClient, verifyWebhook, WebhookVerificationError } from 'alsoasked';

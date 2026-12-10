@@ -12,7 +12,7 @@ export const TIMESTAMP_HEADER = 'X-AlsoAsked-Timestamp';
  * @param signingKey - The key to check.
  * @throws {@link ConfigurationError} for a blank key, or one with whitespace around it.
  */
-export function checkSigningKey(signingKey: string): void {
+export function validateSigningKey(signingKey: string): void {
   if (typeof signingKey !== 'string' || signingKey === '' || signingKey.trim() !== signingKey) {
     throw makeError(
       ConfigurationError,

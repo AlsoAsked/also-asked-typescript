@@ -11,15 +11,16 @@
  */
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, type IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { argv, env, execPath, exit, stderr, stdout } from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 import { startMockServer } from './mock-server.ts';
+import { closeServer, listenLocal, root } from './shared.ts';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
 const examples = `${root}examples`;
 const SIGNING_KEY = '0'.repeat(96);
 const SANDBOX_KEY = `aa-sandbox-handlers${'0'.repeat(32)}`;
@@ -54,31 +55,10 @@ function handlerEnvironment(): Record<string, string> {
   };
 }
 
-async function listen(server: Server): Promise<number> {
-  await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
-      resolve();
-    });
-  });
-  const address = server.address();
-  if (address === null || typeof address === 'string') {
-    throw new Error('the server has no port');
-  }
-  return address.port;
-}
-
-async function close(server: Server): Promise<void> {
-  await new Promise<void>((resolve) => {
-    server.close(() => {
-      resolve();
-    });
-  });
-}
-
 async function freePort(): Promise<number> {
   const probe = createServer();
-  const port = await listen(probe);
-  await close(probe);
+  const port = await listenLocal(probe);
+  await closeServer(probe);
   return port;
 }
 
@@ -180,12 +160,12 @@ async function startFunction(
       },
     );
   });
-  const port = await listen(server);
+  const port = await listenLocal(server);
   return {
     url: `http://127.0.0.1:${String(port)}${path}`,
     queued,
     stop: async () => {
-      await close(server);
+      await closeServer(server);
     },
   };
 }
@@ -288,7 +268,7 @@ async function deliver(mock: string, url: string, kind: string): Promise<number>
   return Number(result.status);
 }
 
-const wanted = argv.slice(2);
+const { positionals: wanted } = parseArgs({ args: argv.slice(2), allowPositionals: true });
 const names = wanted.length > 0 ? wanted : Object.keys(HANDLERS);
 const directory = mkdtempSync(join(tmpdir(), 'alsoasked-handlers-'));
 const mock = await startMockServer(directory);

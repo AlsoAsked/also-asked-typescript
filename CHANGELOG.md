@@ -55,16 +55,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
-- Comments and docs no longer cite the plan's section numbers; the contract's section names stand in where one
-  applies. The webhook and idempotency messages take their durations from the defaults, and unused reply fields
+- The webhook and idempotency messages take their durations from the defaults, and unused reply fields
   are gone.
 - The search call's state is owned by `SearchState`, whose methods are the only writers, and the search-only
   parts of a request sit in a `SearchCall` instead of seven fields on every spec. An attempt is a `whole`,
   `partial` or `none` result rather than two nullable fields, and every error a request can end with is built by
-  `ResponseErrors`. Argument validators, the User-Agent, the JSON cut-off scan and byte joining moved into modules
+  `RequestErrors`. Argument validators, the User-Agent, the JSON cut-off scan and byte joining moved into modules
   of their own (`arguments.ts`, `user-agent.ts`, `json-scan.ts`, `bytes.ts`). `ClientOptions` properties are
   `readonly`, like `SearchOptions`.
 - A redirect's `UnexpectedResponseError` no longer carries a `null` `cause`.
+- `yarn lint` and `mise run fmt` check and regenerate the `llms.txt` snippets as well as the README's; `llms.txt`'s
+  Express handler had drifted from the README's.
 - The unit tests are grouped by subject (`retry-policy`, `webhooks`, `errors`, `configuration`, `transport`,
   `search-wait`), share their account, signing key, clock value and local server in `tests/unit/support.ts`, and
   no test sets another's hit counter. The conformance runner is split into setup, steps and checks, and the scripts
