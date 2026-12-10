@@ -118,6 +118,8 @@ const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{
 export class InProcessFetch {
   readonly exchanges: Json[];
   readonly unexpected: string[] = [];
+  /** Each request as it arrived, with the virtual monotonic time (ms): the in-process trace's requests. */
+  readonly log: { request: string; mono: number }[] = [];
   readonly #scenario: Json;
   readonly #clock: VirtualClock;
   readonly #basePath: string;
@@ -210,6 +212,13 @@ export class InProcessFetch {
     );
     const path = url.pathname.slice(this.#basePath.length) || '/';
     const method = init?.method ?? 'GET';
+    const query = new URLSearchParams(
+      [...url.searchParams.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    ).toString();
+    this.log.push({
+      request: `${method} ${path}${query === '' ? '' : `?${query}`}`,
+      mono: this.#clock.mono,
+    });
     const headers = lowerHeaders(init);
     const exchange = this.#next(method, path, headers.get('idempotency-key'));
     if (exchange === null) {

@@ -31,6 +31,8 @@ export interface RunResult {
   status: 'passed' | 'failed';
   pass: string[];
   reason?: string;
+  /** The normalised trace of an in-process run that passed (CONTRACT.md, "Runners"). */
+  trace?: Json;
 }
 
 const IN_PROCESS_PLACEHOLDERS: Record<string, string> = {
@@ -656,6 +658,8 @@ interface Played {
   readonly cancelControllers: ReadonlyMap<string, AbortController>;
   /** The virtual seconds the steps took. */
   readonly elapsed: number;
+  /** The virtual monotonic time (ms) the first step started at. */
+  readonly startMono: number;
   readonly realSeconds: number;
 }
 
@@ -781,6 +785,7 @@ async function playSteps(setup: Setup, client: AlsoAskedClient): Promise<Played>
     cancels,
     cancelControllers,
     elapsed: (clock.mono - startMono) / 1000,
+    startMono,
     realSeconds: (performance.now() - realStart) / 1000,
   };
 }
@@ -909,7 +914,43 @@ export async function runScenario(
       : []),
   ];
   client.close();
-  return result(failures, setup.passName);
+  const outcome = result(failures, setup.passName);
+  if (failures.length === 0 && fake !== undefined) {
+    outcome.trace = traceOf(fake, played);
+  }
+  return outcome;
+}
+
+/** The normalised trace of an in-process run: the requests with their virtual time, and each step's outcome. */
+function traceOf(fake: InProcessFetch, played: Played): Json {
+  const round = (value: number): number => Math.round(value * 100) / 100;
+  const steps: Json = {};
+  for (const [id, outcome] of Object.entries(played.steps)) {
+    if (
+      outcome instanceof Error &&
+      outcome.name === 'AbortError' &&
+      played.cancelControllers.has(id)
+    ) {
+      steps[id] = { cancelled: true };
+    } else if (outcome instanceof Error) {
+      const dump = normaliseError(outcome);
+      steps[id] = {
+        error: dump.class,
+        retryable: dump.retryable ?? null,
+        attempts: dump.attempts ?? null,
+      };
+    } else {
+      steps[id] = { ok: true };
+    }
+  }
+  return {
+    elapsed: round(played.elapsed),
+    requests: fake.log.map((entry) => ({
+      request: entry.request,
+      at: round((entry.mono - played.startMono) / 1000),
+    })),
+    steps,
+  };
 }
 
 function result(failures: readonly string[], pass: string): RunResult {

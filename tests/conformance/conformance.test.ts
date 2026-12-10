@@ -97,6 +97,7 @@ function merge(key: string, outcome: RunResult): void {
       : outcome.reason === undefined
         ? {}
         : { reason: outcome.reason }),
+    ...(earlier.trace === undefined ? {} : { trace: earlier.trace }),
   };
 }
 
