@@ -82,12 +82,9 @@ export function validateTerms(terms: string | readonly string[]): readonly strin
   if (!Array.isArray(values)) {
     throw invalidArgument('terms', 'terms must be a string or an ordered array of strings.');
   }
-  const list: readonly unknown[] = values;
-  // Array.from fills the holes of a sparse array, which `every` would skip.
-  if (
-    list.length === 0 ||
-    !Array.from(list).every((term): term is string => typeof term === 'string')
-  ) {
+  // Array.from fills the holes of a sparse array, which `every` would skip; the copy is what is sent.
+  const list: readonly unknown[] = Array.from(values as readonly unknown[]);
+  if (list.length === 0 || !list.every((term): term is string => typeof term === 'string')) {
     throw invalidArgument('terms', 'terms must be a non-empty array of strings.');
   }
   return list;
