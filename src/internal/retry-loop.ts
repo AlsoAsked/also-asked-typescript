@@ -146,7 +146,7 @@ export class RetryLoop {
     const { spec } = exchange;
     exchange.markAmbiguous();
     exchange.sawUncertainFailure = true;
-    this.#raiseIfBounded(exchange);
+    this.#raiseIfBounded(exchange, sent.kind === 'partial' ? sent.reply : null);
     if (!exchange.useRetry()) {
       throw this.#errors.connection(exchange, sent);
     }
@@ -202,9 +202,9 @@ export class RetryLoop {
     }
   }
 
-  #raiseIfBounded(exchange: Exchange): void {
+  #raiseIfBounded(exchange: Exchange, reply: Reply | null = null): void {
     if (exchange.spec.waitBound?.expired() === true) {
-      throw this.#errors.deadline(exchange, null);
+      throw this.#errors.deadline(exchange, reply);
     }
   }
 }

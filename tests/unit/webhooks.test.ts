@@ -203,3 +203,15 @@ describe('webhook argument mistakes', () => {
     );
   });
 });
+
+describe('verifying a request that was already read', () => {
+  it('says to verify before reading it, not a raw TypeError', async () => {
+    const body = sampleWebhookBody();
+    const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
+    const request = new Request('https://example.com/hook', { method: 'POST', headers, body });
+    await request.text();
+    await expect(verifyWebhook(request, WEBHOOK_KEY)).rejects.toMatchObject({
+      argument: 'request',
+    });
+  });
+});

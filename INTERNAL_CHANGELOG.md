@@ -72,12 +72,15 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
     is called; a signal's own reason is what a cancelled call rejects with; `fromEnv()` treats an environment it
     can't read (Deno without `--allow-env`) as unset.
   - A `signal` that is `null` or isn't an `AbortSignal` (checked by shape, so another realm's passes) is one
-    `InvalidArgumentError` on every call, and `startSearch`'s doc sentence about its 20-minute bound reads properly.
-  - (Earlier entry, superseded:) A `null` `signal` is an `InvalidArgumentError` on every call, a wait that ends before its first attempt keeps
-    the last request IDs in its message, `startSearch`'s docs name the 20-minute default bound, and the headers are
-    a literal object under a range suppression instead of `Object.fromEntries`.
+    `InvalidArgumentError` on every call; a wait that ends before its first attempt keeps the last request IDs in
+    its message; `startSearch`'s docs name its 20-minute default bound; and the headers are a literal object under a
+    range suppression instead of `Object.fromEntries`.
   - The mirrored `asyncRetry` flag, the repeated `metaOf` and `identityOf`, the second conflict-budget check and the
     IPv6 loopback pattern are gone.
+- A wait that ends while a response body is being read keeps that response's request ID, Ray ID and credits on its
+  error; `verifyWebhook` on a request whose body was already read is an `InvalidArgumentError` that says to verify
+  first; a base URL with a user name or password is a `ConfigurationError`; and `mise run release vX.Y.Z` runs the
+  contract's release script.
 - The conformance submodule moves to `contract-v1.1.12`, which doesn't run `wire/compressed-body-short#gzip-no-trailer` for
   TypeScript, so `conformance-skips.json` is empty.
 - `validateTerms` rejects a sparse array, and the coverage floor names `request-errors.ts` again; the agent notes now

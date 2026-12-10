@@ -40,6 +40,7 @@ describe('configuration', () => {
     for (const options of [
       { baseUrl: 'https://example.com/v1.1?tenant=a' },
       { baseUrl: 'https://example.com/v1.1#top' },
+      { baseUrl: 'https://user:pass@example.com/v1.1' },
       { requestTimeout: 0 },
     ]) {
       expect(() => new AlsoAskedClient('aa-sandbox-unit0000', options)).toThrow(ConfigurationError);
