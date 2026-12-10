@@ -279,7 +279,8 @@ export class AlsoAskedClient {
    *
    * @remarks
    * Unlike the API's operation, this waits: typically 15 to 30 seconds, and up to `waitTimeout` (20 minutes by
-   * default). Its POST alone can block for about 4.2 minutes to the last response headers with one term. In a web request, use {@link AlsoAskedClient.startSearch} and a webhook. An `AbortSignal` can't be
+   * default). Its POST alone can block for about 4.2 minutes to the last response headers with one term. In a web
+   * request, use {@link AlsoAskedClient.startSearch} and a webhook. An `AbortSignal` can't be
    * read ahead of time, so to bound a search below about 100 seconds set `waitTimeout` or `requestTimeout`, or use
    * `startSearch` and `waitForSearch`, and pass your own `idempotencyKey`: a key the SDK generated is lost on
    * cancellation unless you read or supplied it. Cancelling neither stops nor refunds the
@@ -352,7 +353,7 @@ export class AlsoAskedClient {
    *
    * @remarks
    * Sends the first GET at once, then waits 5, 10, 20 and 40 seconds between polls, each counted from the previous
-   * response, and then a minute at a time, up to `waitTimeout`.
+   * response, and then a minute at a time, up to `waitTimeout` (20 minutes by default).
    *
    * @param searchId - The search ID.
    * @param options - `waitTimeout` and `signal`.

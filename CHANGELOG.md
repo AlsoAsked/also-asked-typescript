@@ -85,6 +85,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- `SearchOutcomeUnknownError.cause` is again the last response's own error (`ServerError`, `UnexpectedResponseError`
+  and so on); only a transport error from an injected `fetch` is copied down to its name, message and code.
+  `verifyWebhook` accepts a `Uint8Array` made in another realm.
+- `scripts/api-break.ts` takes the highest tag below the release by SemVer, so a release candidate never stands for
+  its release, and never fails a major release. A unit test runs it against a fixture repository.
+- The `@example` check reads the names table and fails when a name has no documented declaration; the
+  `SearchSummary.isDeleted` example shows a summary, `maxRetryWait` and `waitForSearch` state their worst cases
+  correctly, and the yamllint step lints only tracked files.
 - The release verify job runs `scripts/api-break.ts`, which compares the API reports with the previous release
   tag's (report only until a stable tag is the baseline), and `mise run lint` runs yamllint on `.yarnrc.yml`.
 - `@example` blocks on the client constructor and the model helpers (`isComplete`, `isDeleted`, `isSuccess`,
