@@ -1,4 +1,4 @@
-import type { AlsoAskedError } from '../errors/base.ts';
+import { type AlsoAskedError, isAlsoAskedError } from '../errors/base.ts';
 
 /** The constructor shape every SDK error class shares. */
 export type ErrorClass<E extends AlsoAskedError> = new (
@@ -19,6 +19,10 @@ export type ErrorFields<E extends AlsoAskedError> = {
  * threw can't carry the request (and with it the API key) into `util.inspect` of the error that wraps it.
  */
 function scrubbed(error: unknown, depth = 0): unknown {
+  // The SDK's own errors hold no request, and a wrapped one (the last response's error) is the contract's cause.
+  if (isAlsoAskedError(error)) {
+    return error;
+  }
   if (!(error instanceof Error)) {
     return error === undefined || error === null
       ? error
