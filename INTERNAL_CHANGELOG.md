@@ -8,6 +8,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Added
 
+- The README and `llms.txt` say a webhook body can be hundreds of megabytes and that Express answers a body over the
+  parser's `limit` with a 413, and show the webhook route with its own `express.raw` before a global `express.json()`.
 - The conformance contract is pinned at v1.1.17, which describes the conformance trace this SDK already writes.
 - The conformance contract is pinned at v1.1.16, and the in-process conformance run writes the normalised `trace` of each
   passed result (elapsed virtual time, the requests in order with their virtual time, each step's outcome), which the
