@@ -71,7 +71,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
     `InvalidArgumentError`; `startSearch` ignores a `waitTimeout`; `iterateSearches` validates its arguments when it
     is called; a signal's own reason is what a cancelled call rejects with; `fromEnv()` treats an environment it
     can't read (Deno without `--allow-env`) as unset.
-  - A `null` `signal` is an `InvalidArgumentError` on every call, a wait that ends before its first attempt keeps
+  - A `signal` that is `null` or isn't an `AbortSignal` (checked by shape, so another realm's passes) is one
+    `InvalidArgumentError` on every call, and `startSearch`'s doc sentence about its 20-minute bound reads properly.
+  - (Earlier entry, superseded:) A `null` `signal` is an `InvalidArgumentError` on every call, a wait that ends before its first attempt keeps
     the last request IDs in its message, `startSearch`'s docs name the 20-minute default bound, and the headers are
     a literal object under a range suppression instead of `Object.fromEntries`.
   - The mirrored `asyncRetry` flag, the repeated `metaOf` and `identityOf`, the second conflict-budget check and the

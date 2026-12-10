@@ -436,7 +436,7 @@ its `requestTimeout`, then a backoff or a `maxRetryWait` sleep.
 | Call | Worst case to the last response headers |
 |---|---|
 | `getAccount`, `listSearches`, `getSearch`, `deleteSearch` | About 2.5 minutes |
-| `startSearch`, its POST (and up to 15 seconds of 409 retries) | About 2.8 minutes |
+| `startSearch`, its POST (and up to 15 seconds of 409 retries) | About 2.8 minutes, and 20 minutes in total at most |
 | `performSearch` with one term, its POST | About 4.2 minutes |
 | `performSearch` and `waitForSearch`, the whole call | 20 minutes (`waitTimeout`) |
 

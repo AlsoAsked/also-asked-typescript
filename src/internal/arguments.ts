@@ -25,7 +25,6 @@ const OPTIONAL_INPUTS = [
   'coordinates',
   'idempotencyKey',
   'waitTimeout',
-  'signal',
 ] as const;
 
 /**
@@ -43,17 +42,27 @@ export function rejectNullInputs(options: object): void {
 }
 
 /**
- * Refuses a `null` signal, which `AbortSignal.any` would reject with a raw `TypeError`.
+ * Checks a call's `signal`, which a JavaScript caller may have set to `null` or to something that isn't one.
  *
- * @param signal - The call's `signal`, which a JavaScript caller may have set to `null`.
- * @returns The signal.
- * @throws {@link InvalidArgumentError} when it is `null`.
+ * @param signal - The call's `signal`.
+ * @throws {@link InvalidArgumentError} when it is set but isn't an `AbortSignal`. It is checked by its shape, so a
+ * signal from another realm passes.
  */
-export function validateSignal(signal: AbortSignal | null | undefined): AbortSignal | undefined {
-  if (signal === null) {
-    throw invalidArgument('signal', 'signal must be left out or be an AbortSignal, not null.');
+export function validateSignal(signal: unknown): void {
+  if (signal === undefined) {
+    return;
   }
-  return signal;
+  const looksLikeSignal =
+    typeof signal === 'object' &&
+    signal !== null &&
+    'aborted' in signal &&
+    'addEventListener' in signal &&
+    typeof signal.addEventListener === 'function' &&
+    'throwIfAborted' in signal &&
+    typeof signal.throwIfAborted === 'function';
+  if (!looksLikeSignal) {
+    throw invalidArgument('signal', 'signal must be left out or be an AbortSignal.');
+  }
 }
 
 /**

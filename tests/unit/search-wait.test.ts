@@ -242,26 +242,29 @@ describe('search inputs from JavaScript', () => {
   });
 });
 
-describe('a signal of null', () => {
+describe('a signal that is null or not a signal', () => {
   it('is an argument error on every call, before anything is sent', async () => {
     const { client, requests } = scripted([{ body: RUNNING }]);
-    const signal = null as never;
-    await expect(client.getAccount({ signal })).rejects.toBeInstanceOf(InvalidArgumentError);
-    await expect(client.listSearches({ signal })).rejects.toBeInstanceOf(InvalidArgumentError);
-    await expect(client.getSearch(SEARCH.id, { signal })).rejects.toBeInstanceOf(
-      InvalidArgumentError,
-    );
-    await expect(client.deleteSearch(SEARCH.id, { signal })).rejects.toBeInstanceOf(
-      InvalidArgumentError,
-    );
-    await expect(client.performSearch('x', { signal })).rejects.toBeInstanceOf(
-      InvalidArgumentError,
-    );
-    await expect(client.startSearch('x', { signal })).rejects.toBeInstanceOf(InvalidArgumentError);
-    await expect(client.waitForSearch(SEARCH.id, { signal })).rejects.toBeInstanceOf(
-      InvalidArgumentError,
-    );
-    expect(() => client.iterateSearches({ signal })).toThrow(InvalidArgumentError);
+    for (const signal of [null, {}, 'x'] as never[]) {
+      await expect(client.getAccount({ signal })).rejects.toBeInstanceOf(InvalidArgumentError);
+      await expect(client.listSearches({ signal })).rejects.toBeInstanceOf(InvalidArgumentError);
+      await expect(client.getSearch(SEARCH.id, { signal })).rejects.toBeInstanceOf(
+        InvalidArgumentError,
+      );
+      await expect(client.deleteSearch(SEARCH.id, { signal })).rejects.toBeInstanceOf(
+        InvalidArgumentError,
+      );
+      await expect(client.performSearch('x', { signal })).rejects.toBeInstanceOf(
+        InvalidArgumentError,
+      );
+      await expect(client.startSearch('x', { signal })).rejects.toBeInstanceOf(
+        InvalidArgumentError,
+      );
+      await expect(client.waitForSearch(SEARCH.id, { signal })).rejects.toBeInstanceOf(
+        InvalidArgumentError,
+      );
+      expect(() => client.iterateSearches({ signal })).toThrow(InvalidArgumentError);
+    }
     expect(requests).toHaveLength(0);
   });
 });
