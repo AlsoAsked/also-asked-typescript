@@ -11,6 +11,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { argv, exit, stdout } from 'node:process';
+import { parseArgs } from 'node:util';
 
 const REPORTS = ['etc/alsoasked.api.md', 'etc/alsoasked-testing.api.md'];
 const VERSION = /^v(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/u;
@@ -57,8 +58,8 @@ function git(...args: string[]): string {
   return execFileSync('git', args, { encoding: 'utf8' }).trim();
 }
 
-const tagIndex = argv.indexOf('--tag');
-const currentTag = tagIndex === -1 ? undefined : argv[tagIndex + 1];
+const { values: flags } = parseArgs({ args: argv.slice(2), options: { tag: { type: 'string' } } });
+const currentTag = flags.tag;
 const current = currentTag === undefined ? undefined : parse(currentTag);
 const below = git('tag', '--list', 'v*')
   .split('\n')

@@ -1,38 +1,22 @@
 /** Starts the conformance mock server for the socket pass and talks to its control routes. */
-import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CONFORMANCE, type Json } from './corpus.ts';
+import { type MockServer as Launched, startMockServer } from '../../scripts/mock-server.ts';
+import type { Json } from './corpus.ts';
 
 export class MockServer {
   port = 0;
-  #process: ChildProcess | undefined;
+  #launched: Launched | undefined;
   #directory = mkdtempSync(join(tmpdir(), 'alsoasked-mock-'));
 
   async start(): Promise<void> {
-    const portFile = join(this.#directory, 'port');
-    this.#process = spawn(
-      'python3',
-      ['-I', '-S', `${CONFORMANCE}/mock/server.py`, '--port', '0', '--port-file', portFile],
-      { stdio: 'ignore' },
-    );
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline) {
-      if (existsSync(portFile)) {
-        const text = readFileSync(portFile, 'utf8').trim();
-        if (text !== '') {
-          this.port = Number(text);
-          return;
-        }
-      }
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    throw new Error("the mock server didn't start");
+    this.#launched = await startMockServer(this.#directory);
+    this.port = Number(new URL(this.#launched.base).port);
   }
 
   stop(): void {
-    this.#process?.kill('SIGTERM');
+    this.#launched?.stop();
     rmSync(this.#directory, { recursive: true, force: true });
   }
 

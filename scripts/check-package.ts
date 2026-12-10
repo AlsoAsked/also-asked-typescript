@@ -8,21 +8,24 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { argv, stdout } from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const allowed = [
   /^package\/(CHANGELOG\.md|LICENSE|README\.md|package\.json|testing\/package\.json)$/u,
   /^package\/dist\/[\w.-]+\.(?:js|cjs|d\.ts|d\.cts)$/u,
 ];
 
-const args = argv.slice(2);
-const tarball = args.find(
-  (arg) => !arg.startsWith('--') && arg !== args[args.indexOf('--tag') + 1],
-);
+const {
+  positionals: [tarball],
+  values: { tag },
+} = parseArgs({
+  args: argv.slice(2),
+  allowPositionals: true,
+  options: { tag: { type: 'string' } },
+});
 if (tarball === undefined) {
   throw new Error('usage: node scripts/check-package.ts <tarball> [--tag vX.Y.Z]');
 }
-const tagIndex = args.indexOf('--tag');
-const tag = tagIndex === -1 ? undefined : args[tagIndex + 1];
 
 const entries = execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' })
   .split('\n')

@@ -12,10 +12,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { argv, env, execPath, exit, stderr, stdout } from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { startMockServer } from './mock-server.ts';
+import { root } from './shared.ts';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
 const examples = `${root}examples`;
 
 /** Example name (the conformance example scenario) -> its file under examples/. */
@@ -63,14 +63,18 @@ async function openSession(base: string, name: string): Promise<string> {
   return body.baseUrl;
 }
 
-const write = argv.includes('--write');
+const { positionals: wanted, values: flags } = parseArgs({
+  args: argv.slice(2),
+  allowPositionals: true,
+  options: { write: { type: 'boolean' }, package: { type: 'boolean' } },
+});
+const write = flags.write === true;
 // `--package` runs the plain-JavaScript quick start of the packaging test in tests/package instead.
-const packageMode = argv.includes('--package');
+const packageMode = flags.package === true;
 const runnable: Readonly<Record<string, string>> = packageMode
   ? { quickstart: 'quickstart.mjs' }
   : RUNNABLE;
 const workingDirectory = packageMode ? `${root}tests/package` : examples;
-const wanted = argv.slice(2).filter((arg) => !arg.startsWith('--'));
 const directory = mkdtempSync(join(tmpdir(), 'alsoasked-examples-'));
 const server = await startMockServer(directory);
 let failures = 0;

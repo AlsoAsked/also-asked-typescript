@@ -1,3 +1,5 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { AlsoAskedClient, withSeams } from '../../src/client.ts';
 import { realSeams, type Seams } from '../../src/internal/seams.ts';
 import type { ClientOptions } from '../../src/options.ts';
@@ -16,6 +18,28 @@ export interface Step {
   /** Runs when the request arrives, before the reply. */
   readonly before?: () => void;
 }
+
+/** The wall-clock second the virtual clock and the webhook tests start at. */
+export const NOW = 1_796_126_400;
+
+/** A webhook signing key: 96 hexadecimal characters. */
+export const WEBHOOK_KEY =
+  'a4eada62142bd9a915beed71244e83bb7651c34e0d1d29f30c40ed07480134d41b3844904db156b903ec130d1cb0a5cf';
+
+/** A header set that marks a body as gzip-compressed. */
+export const GZIP = { 'content-encoding': 'gzip' };
+
+export const ACCOUNT = {
+  id: '6G8QgoK9ar0E1pB7Rl0LN5mxljdAvBWb',
+  name: 'Example',
+  email: 'example@example.com',
+  plan_type: 'pro',
+  credits: 110,
+  web_credits: 100,
+  api_credits: 10,
+  credits_reset_at: '2023-02-01T00:00:00+00:00',
+  registered_at: '2023-01-01T00:00:00+00:00',
+};
 
 const SANDBOX_KEY = 'aa-sandbox-unit0000000000000000000000000000000000';
 
@@ -45,7 +69,7 @@ export function scripted(
   readonly requests: { readonly url: string; readonly init: RequestInit | undefined }[];
   readonly keys: string[];
 } {
-  const clock = new VirtualClock(1_796_126_400, 0);
+  const clock = new VirtualClock(NOW, 0);
   const requests: { url: string; init: RequestInit | undefined }[] = [];
   const keys: string[] = [];
   let next = 0;
@@ -117,4 +141,40 @@ export function scripted(
     () => new AlsoAskedClient(SANDBOX_KEY, { httpClient: fetchStep, ...options }),
   );
   return { client, clock, requests, keys };
+}
+
+/** A local HTTP server on a free port, as the base URL a client under test sends to. */
+export interface LocalServer {
+  /** The port the server listens on. */
+  readonly port: number;
+  /** The base URL, including the API version path. */
+  readonly base: string;
+  /** Closes the server and drops every open connection. */
+  close(): Promise<void>;
+}
+
+/**
+ * Starts a local HTTP server.
+ *
+ * @param handler - Answers each request.
+ * @returns The server's base URL and a function that closes it.
+ */
+export async function listen(
+  handler: (request: IncomingMessage, response: ServerResponse) => void,
+): Promise<LocalServer> {
+  const server = createServer(handler);
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = server.address() as AddressInfo;
+  return {
+    port,
+    base: `http://127.0.0.1:${String(port)}/v1.1`,
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => {
+        server.close(resolve);
+      });
+    },
+  };
 }

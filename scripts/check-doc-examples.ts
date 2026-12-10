@@ -1,17 +1,8 @@
-/**
- * Type-checks the `@example` blocks of the doc comments in `src/`: each block becomes the body of an async function
- * in a generated file, with the imports and the few names the examples take for granted (`client`, `signingKey`,
- * an Express-like `app`), and `tsc` checks it against the source under the repo's strict options.
- *
- * Usage: node scripts/check-doc-examples.ts
- */
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { execPath, exit, stderr, stdout } from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { exit, stderr, stdout } from 'node:process';
+import { root, runYarn } from './shared.ts';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
 const output = `${root}.cache/doc-examples`;
 const EXAMPLE = /@example\s*\n(?:\s*\*\s*)```ts\n((?:\s*\*[^\n]*\n)*?)\s*\*\s*```/gu;
 
@@ -157,14 +148,7 @@ writeFileSync(
   }),
 );
 try {
-  execFileSync(
-    execPath,
-    [`${root}.yarn/releases/yarn-4.19.0.cjs`, 'tsc', '--project', `${output}/tsconfig.json`],
-    {
-      cwd: root,
-      stdio: 'inherit',
-    },
-  );
+  runYarn(['tsc', '--project', `${output}/tsconfig.json`]);
 } catch {
   stderr.write("an @example block in src/ doesn't type-check\n");
   exit(1);

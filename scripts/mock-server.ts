@@ -2,9 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
-
-const root = fileURLToPath(new URL('..', import.meta.url));
+import { root } from './shared.ts';
 
 /** A running conformance mock server. */
 export interface MockServer {
@@ -27,7 +25,7 @@ export async function startMockServer(directory: string): Promise<MockServer> {
     ['-I', '-S', `${root}conformance/mock/server.py`, '--port', '0', '--port-file', portFile],
     { stdio: 'ignore' },
   );
-  for (let attempt = 0; attempt < 200; attempt += 1) {
+  for (let attempt = 0; attempt < 750; attempt += 1) {
     if (existsSync(portFile) && readFileSync(portFile, 'utf8').trim() !== '') {
       const port = readFileSync(portFile, 'utf8').trim();
       return {
@@ -37,7 +35,7 @@ export async function startMockServer(directory: string): Promise<MockServer> {
         },
       };
     }
-    await sleep(50);
+    await sleep(20);
   }
   child.kill('SIGKILL');
   throw new Error("the mock server didn't write its port");

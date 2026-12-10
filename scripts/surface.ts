@@ -12,6 +12,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { argv, stdout } from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import ts from 'typescript6';
 
 interface Entry {
@@ -221,10 +222,12 @@ for (const entryPoint of entryPoints) {
 }
 
 const text = `${JSON.stringify({ language: 'typescript', entries, parents }, null, 2)}\n`;
-const output = argv.at(argv.indexOf('--output') + 1);
-if (argv.includes('--output') && output !== undefined) {
+const {
+  values: { output },
+} = parseArgs({ args: argv.slice(2), options: { output: { type: 'string' } } });
+if (output === undefined) {
+  stdout.write(text);
+} else {
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(output, text);
-} else {
-  stdout.write(text);
 }

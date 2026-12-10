@@ -65,6 +65,10 @@ All notable changes to this project are documented in this file. The format is b
   of their own (`arguments.ts`, `user-agent.ts`, `json-scan.ts`, `bytes.ts`). `ClientOptions` properties are
   `readonly`, like `SearchOptions`.
 - A redirect's `UnexpectedResponseError` no longer carries a `null` `cause`.
+- The unit tests are grouped by subject (`retry-policy`, `webhooks`, `errors`, `configuration`, `transport`,
+  `search-wait`), share their account, signing key, clock value and local server in `tests/unit/support.ts`, and
+  no test sets another's hit counter. The conformance runner is split into setup, steps and checks, and the scripts
+  share one Yarn launcher, one mock-server launcher and `util.parseArgs`.
 - The retry loop is split from the transport. A request is an immutable `RequestSpec` plus the `Exchange` that
   owns its retry state; `Transport` sends one attempt, `RetryLoop` decides and builds the errors, and the client
   reads neither's internals. Error fields are typed per class, so a field the class doesn't declare is a compile
