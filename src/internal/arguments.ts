@@ -10,10 +10,15 @@ const SEARCH_ID_PATTERN = /^[A-Za-z0-9]+$/u;
  *
  * @param argument - The argument's name.
  * @param message - What is wrong with it.
+ * @param cause - The error that showed it, when there is one.
  * @returns The error to throw.
  */
-export function invalidArgument(argument: string, message: string): InvalidArgumentError {
-  return makeError(InvalidArgumentError, message, { argument });
+export function invalidArgument(
+  argument: string,
+  message: string,
+  cause?: unknown,
+): InvalidArgumentError {
+  return makeError(InvalidArgumentError, message, { argument }, cause);
 }
 
 const OPTIONAL_INPUTS = [

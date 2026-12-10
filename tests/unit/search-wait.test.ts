@@ -287,3 +287,20 @@ describe('a wait whose sleep overruns the bound', () => {
     expect((error as Error).message).toContain('post-request');
   });
 });
+
+describe('a wait that ends while a body is being read', () => {
+  it('keeps the metadata of the response whose body it was reading', async () => {
+    const poll = {
+      status: 200,
+      body: RUNNING,
+      headers: { 'x-request-id': 'poll-1', 'x-alsoasked-credits': '70' },
+      bodyDelay: 60_000,
+    };
+    const { client } = scripted([{ body: RUNNING }, poll]);
+    const error = await client
+      .performSearch('x', { waitTimeout: 8000 })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchWaitTimeoutError);
+    expect(error).toMatchObject({ requestId: 'poll-1', credits: 70 });
+  });
+});

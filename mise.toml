@@ -19,6 +19,10 @@ YARN = "node .yarn/releases/yarn-4.19.0.cjs"
 description = "Install the JavaScript tools from yarn.lock"
 run = "$YARN install --immutable"
 
+[tasks.release]
+description = "Check the release preconditions and push the annotated tag: mise run release vX.Y.Z"
+run = "python3 conformance/ci/release/release.py"
+
 [tasks.fmt]
 description = "Format the code and JSON, and regenerate the locale constants and the README and llms.txt snippets"
 run = [

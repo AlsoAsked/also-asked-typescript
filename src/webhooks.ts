@@ -195,8 +195,22 @@ function isRequest(value: unknown): value is WebhookRequest {
   );
 }
 
+function openReader(
+  request: WebhookRequest,
+): ReturnType<NonNullable<WebhookRequest['body']>['getReader']> | undefined {
+  try {
+    return request.body?.getReader();
+  } catch (error) {
+    throw invalidArgument(
+      'request',
+      'The request body was already read or is locked. Verify the webhook before anything reads or parses the request (request.json(), request.text(), a body parser), because the signature covers its raw bytes.',
+      error,
+    );
+  }
+}
+
 async function readCapped(request: WebhookRequest, maxBodyBytes: number): Promise<Uint8Array> {
-  const reader = request.body?.getReader();
+  const reader = openReader(request);
   const declared = request.headers.get('Content-Length');
   const tooLarge = (): Error =>
     makeError(

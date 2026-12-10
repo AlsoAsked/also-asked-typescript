@@ -68,6 +68,11 @@ function validateBaseUrl(baseUrl: string): string {
   if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.hostname === '') {
     throw configurationError('The base URL must be an https URL, except to a loopback host.');
   }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw configurationError(
+      'The base URL must not hold a user name or password; the API key goes in the apiKey argument.',
+    );
+  }
   if (candidate.includes('?') || candidate.includes('#')) {
     throw configurationError('The base URL must not have a query or a fragment.');
   }
