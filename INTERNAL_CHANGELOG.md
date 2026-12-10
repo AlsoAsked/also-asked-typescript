@@ -55,6 +55,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- `validateTerms` checks every term with `every` and a type predicate and returns the caller's array, which
+  `searchBody` copies before sending.
 - The development history moved from `CHANGELOG.md` to this file. `CHANGELOG.md` now lists only the changes users of the SDK need to know about, starting with "Initial release".
 - The webhook and idempotency messages take their durations from the defaults, and unused reply fields
   are gone.
