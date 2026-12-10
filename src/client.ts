@@ -85,6 +85,11 @@ export class AlsoAskedClient {
    * @param options - Client options; every one has a default.
    * @throws {@link ConfigurationError} for an empty key, a key with whitespace, control or non-ASCII
    * characters, an unknown prefix without `baseUrl`, or an `environment` that doesn't match the key.
+   *
+   * @example
+   * ```ts
+   * const client = new AlsoAskedClient('aa-sandbox-…', { maxRetries: 3, requestTimeout: 60_000 });
+   * ```
    */
   constructor(apiKey: string, options?: ClientOptions) {
     const given = options ?? {};
@@ -169,6 +174,10 @@ export class AlsoAskedClient {
   /**
    * Gets one page of the search history, newest first.
    *
+   * @remarks
+   * Under the defaults it can block for about 2.5 minutes to the last response headers; pass a `signal` to bound
+   * it.
+   *
    * @param options - `page` (server default 1), `count` (server default 10, 1 to 100) and `signal`.
    * @returns The page, with `meta.rateLimit` for pacing.
    * @example
@@ -209,7 +218,8 @@ export class AlsoAskedClient {
    * Gets a search by ID.
    *
    * @remarks
-   * Reading a large search's body has no total bound except the `signal`.
+   * Under the defaults it can block for about 2.5 minutes to the last response headers, and reading a large
+   * search's body has no total bound except the `signal`.
    *
    * @param searchId - The search ID.
    * @param options - `signal` cancels the call.
@@ -235,6 +245,10 @@ export class AlsoAskedClient {
 
   /**
    * Deletes a search from the search history.
+   *
+   * @remarks
+   * Under the defaults it can block for about 2.5 minutes to the last response headers; pass a `signal` to bound
+   * it.
    *
    * @param searchId - The search ID.
    * @param options - `signal` cancels the call.
@@ -265,9 +279,10 @@ export class AlsoAskedClient {
    *
    * @remarks
    * Unlike the API's operation, this waits: typically 15 to 30 seconds, and up to `waitTimeout` (20 minutes by
-   * default). In a web request, use {@link AlsoAskedClient.startSearch} and a webhook. An `AbortSignal` can't be
+   * default). Its POST alone can block for about 4.2 minutes to the last response headers with one term. In a web request, use {@link AlsoAskedClient.startSearch} and a webhook. An `AbortSignal` can't be
    * read ahead of time, so to bound a search below about 100 seconds set `waitTimeout` or `requestTimeout`, or use
-   * `startSearch` and `waitForSearch`, and pass your own `idempotencyKey`. Cancelling neither stops nor refunds the
+   * `startSearch` and `waitForSearch`, and pass your own `idempotencyKey`: a key the SDK generated is lost on
+   * cancellation unless you read or supplied it. Cancelling neither stops nor refunds the
    * search.
    *
    * If it raises `SearchOutcomeUnknownError`, the search may have been created and charged: to get it without
@@ -304,7 +319,10 @@ export class AlsoAskedClient {
    * costs sandbox credits.
    *
    * @remarks
-   * Get the result from a webhook event or {@link AlsoAskedClient.waitForSearch}. If it raises
+   * Under the defaults it can block for about 2.8 minutes to the last response headers (the POST's retries, and up
+   * to 15 seconds of 409 retries). Get the result from a webhook event or {@link AlsoAskedClient.waitForSearch}.
+   * Cancelling neither stops nor refunds the search, and a key the SDK generated is lost on cancellation unless you
+   * read or supplied it: pass your own `idempotencyKey`. If it raises
    * `SearchOutcomeUnknownError`, the search may have been created and charged: to get it without paying twice,
    * call `performSearch` again with the same terms in the same order, the same options and
    * `idempotencyKey: error.idempotencyKey` before `error.retryBefore`.
@@ -370,7 +388,8 @@ export class AlsoAskedClient {
    * Yields every search in the search history, newest first, deleted ones included.
    *
    * @remarks
-   * Items carry no `meta`; to pace a large walk, use {@link AlsoAskedClient.listSearches}. A 429 beyond
+   * Each request can block for about 2.5 minutes to the last response headers; `signal` bounds the walk. Items
+   * carry no `meta`; to pace a large walk, use {@link AlsoAskedClient.listSearches}. A 429 beyond
    * `maxRetryWait` raises `RateLimitError` with the `page` to resume from.
    *
    * @param options - `page` to start from, `count` per request (default 100) and `signal`.

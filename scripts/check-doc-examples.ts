@@ -36,6 +36,56 @@ function blocks(file: string): string[] {
   );
 }
 
+/** The names-table operations and helpers whose doc comments must carry an `@example` (plan section 2.17). */
+const DOCUMENTED = [
+  'constructor',
+  'fromEnv',
+  'getAccount',
+  'listSearches',
+  'getSearch',
+  'deleteSearch',
+  'performSearch',
+  'startSearch',
+  'waitForSearch',
+  'iterateSearches',
+  'newIdempotencyKey',
+  'isComplete',
+  'isDeleted',
+  'isSuccess',
+  'resultsDepthFirst',
+  'verifyWebhook',
+  'signWebhookForTesting',
+  'sampleWebhookBody',
+  'isAlsoAskedError',
+];
+
+function missingExamples(file: string): string[] {
+  const text = readFileSync(file, 'utf8');
+  const missing: string[] = [];
+  for (const name of DOCUMENTED) {
+    const declaration = new RegExp(
+      `/\\*\\*((?:(?!\\*/)[\\s\\S])*)\\*/\\s*\\n\\s*(?:export )?(?:static |readonly |async \\*?|function \\*?)*${name}\\b\\s*[(:<]`,
+      'gu',
+    );
+    for (const match of text.matchAll(declaration)) {
+      // Error classes' constructors are internal; only the client's is in the names table.
+      if (name === 'constructor' && !file.endsWith('client.ts')) {
+        continue;
+      }
+      if (!(match[1] ?? '').includes('@example')) {
+        missing.push(`${name} in ${file.slice(root.length)}`);
+      }
+    }
+  }
+  return missing;
+}
+
+const undocumented = sourceFiles(`${root}src`).flatMap(missingExamples);
+if (undocumented.length > 0) {
+  stderr.write(`no @example on: ${undocumented.join(', ')}\n`);
+  exit(1);
+}
+
 const examples = sourceFiles(`${root}src`).flatMap(blocks);
 if (examples.length === 0) {
   throw new Error('found no @example blocks in src/');
@@ -58,6 +108,9 @@ const {
 } = sdk;
 const { sampleWebhookBody, signWebhookForTesting } = testing;
 declare const client: sdk.AlsoAskedClient;
+declare const search: sdk.Search;
+declare const query: sdk.Query;
+declare const result: sdk.Result;
 declare const signingKey: string;
 declare const express: { raw(options: { readonly type: string }): unknown };
 declare const app: {
