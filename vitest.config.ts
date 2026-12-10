@@ -50,7 +50,7 @@ export default defineConfig({
         // Errors: the classes, their construction and the messages.
         'src/errors/**': critical,
         'src/internal/make-error.ts': critical,
-        'src/internal/response-errors.ts': critical,
+        'src/internal/request-errors.ts': critical,
         'src/internal/reply.ts': critical,
         'src/internal/failures.ts': critical,
         'src/internal/messages.ts': critical,

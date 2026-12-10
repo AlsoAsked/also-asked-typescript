@@ -4,6 +4,8 @@
   (`mise generate git-pre-commit --hook pre-push --task lint --write`). `check` is everything CI runs except the
   Bun, Deno and Workers job (`mise run runtimes`, which needs `bun` and `deno` on the PATH), the Node.js 22.12 and
   26 legs, and the sandbox smoke suite (`mise run smoke`, which needs `ALSOASKED_API_KEY`).
+- Every change gets an entry in `INTERNAL_CHANGELOG.md`, in the same commit. `CHANGELOG.md` is for users only: add to
+  it when a change is visible to them, and never for refactors, tests, tooling or CI.
 - Use the pinned Node from `.nvmrc` and the committed Yarn: `node .yarn/releases/yarn-4.19.0.cjs`. Never `npx`.
   The repo's TypeScript scripts run on Node 22.12 only with `NODE_OPTIONS=--experimental-strip-types`.
 - The contract is `conformance/CONTRACT.md`, with the names in `conformance/contract/names.json`. Never edit

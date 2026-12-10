@@ -55,6 +55,8 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- `validateTerms` rejects a sparse array, and the coverage floor names `request-errors.ts` again; the agent notes now
+  ask for an `INTERNAL_CHANGELOG.md` entry with each change.
 - `validateTerms` checks every term with `every` and a type predicate and returns the caller's array, which
   `searchBody` copies before sending.
 - The development history moved from `CHANGELOG.md` to this file. `CHANGELOG.md` now lists only the changes users of the SDK need to know about, starting with "Initial release".
