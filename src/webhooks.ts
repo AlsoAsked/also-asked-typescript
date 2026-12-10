@@ -156,7 +156,10 @@ async function verifyBytes(
 }
 
 function isBytes(value: unknown): value is Uint8Array {
-  return value instanceof Uint8Array;
+  // `instanceof` would refuse bytes made in another realm (a `vm` context, a test sandbox).
+  return (
+    ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === '[object Uint8Array]'
+  );
 }
 
 function isRequest(value: unknown): value is WebhookRequest {
