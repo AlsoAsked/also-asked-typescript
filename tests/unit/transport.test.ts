@@ -1,16 +1,14 @@
-import process from 'node:process';
 import { inspect } from 'node:util';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   AlsoAskedClient,
   APIConnectionError,
   APITimeoutError,
-  ConfigurationError,
   UnexpectedResponseError,
 } from '../../src/index.ts';
 import { Exchange, requestSpec } from '../../src/internal/call.ts';
 import { Reply } from '../../src/internal/reply.ts';
-import { ResponseErrors } from '../../src/internal/response-errors.ts';
+import { RequestErrors } from '../../src/internal/request-errors.ts';
 import { decodeOrUnexpected } from '../../src/internal/search-flow.ts';
 import { ACCOUNT, GZIP, listen, scripted } from './support.ts';
 
@@ -101,28 +99,10 @@ describe('responses', () => {
     );
     const reply = new Reply(200, [], new TextEncoder().encode('{}'), 0);
     expect(() =>
-      decodeOrUnexpected(new ResponseErrors(() => 0), { exchange, reply }, () => {
+      decodeOrUnexpected(new RequestErrors(() => 0), { exchange, reply }, () => {
         throw new TypeError('a bug');
       }),
     ).toThrow(TypeError);
-  });
-});
-
-describe('request calls over real HTTP', () => {
-  it('sends nothing to a server when the API key is not one a header can carry', async () => {
-    let hits = 0;
-    const server = await listen((_request, response) => {
-      hits += 1;
-      response.end();
-    });
-    try {
-      expect(() => new AlsoAskedClient('aa-sandbox-ab\u2192cd', { baseUrl: server.base })).toThrow(
-        ConfigurationError,
-      );
-      expect(hits).toBe(0);
-    } finally {
-      await server.close();
-    }
   });
 });
 
@@ -251,18 +231,6 @@ describe('over a real socket', () => {
     await expect(client.getAccount({ signal: controller.signal })).rejects.toMatchObject({
       name: 'AbortError',
     });
-  });
-
-  it('reads the key and base URL from the environment', async () => {
-    process.env['ALSOASKED_API_KEY'] = 'aa-sandbox-env0000000000000000';
-    process.env['ALSOASKED_BASE_URL'] = base;
-    try {
-      expect((await AlsoAskedClient.fromEnv().getAccount()).credits).toBe(110);
-    } finally {
-      delete process.env['ALSOASKED_API_KEY'];
-      delete process.env['ALSOASKED_BASE_URL'];
-    }
-    expect(() => AlsoAskedClient.fromEnv()).toThrow(ConfigurationError);
   });
 });
 

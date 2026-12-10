@@ -23,7 +23,7 @@ import {
 import { readEnvironment } from './internal/environment.ts';
 import { makeError, setFields } from './internal/make-error.ts';
 import { Bound } from './internal/policy.ts';
-import { ResponseErrors } from './internal/response-errors.ts';
+import { RequestErrors } from './internal/request-errors.ts';
 import { RetryLoop } from './internal/retry-loop.ts';
 import { realSeams, type Seams } from './internal/seams.ts';
 import {
@@ -73,7 +73,7 @@ export function withSeams<T>(seams: Seams, build: () => T): T {
 export class AlsoAskedClient {
   readonly #config: ClientConfig;
   readonly #seams: Seams;
-  readonly #errors: ResponseErrors;
+  readonly #errors: RequestErrors;
   readonly #loop: RetryLoop;
 
   /**
@@ -97,7 +97,7 @@ export class AlsoAskedClient {
     this.#config = makeConfig(apiKey, given);
     seams.observeConfig?.(this.#config);
     this.#seams = seams;
-    this.#errors = new ResponseErrors(() => seams.now());
+    this.#errors = new RequestErrors(() => seams.now());
     this.#loop = new RetryLoop(new Transport(this.#config, seams), this.#errors, seams);
   }
 

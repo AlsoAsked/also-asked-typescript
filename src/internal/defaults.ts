@@ -1,7 +1,10 @@
 export const LIVE_BASE_URL = 'https://alsoaskedapi.com/v1.1';
 export const SANDBOX_BASE_URL = 'https://sandbox.alsoaskedapi.com/v1.1';
 
-/** The SDK's defaults, in milliseconds, matching `conformance/contract/defaults.json`. */
+/**
+ * The SDK's defaults, matching `conformance/contract/defaults.json`: durations in milliseconds (the tolerance in
+ * seconds), sizes in bytes, and the rest counts.
+ */
 export const REQUEST_TIMEOUT_SYNC_POST = 130_000;
 export const REQUEST_TIMEOUT_OTHER = 30_000;
 export const MAX_RETRIES = 2;

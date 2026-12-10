@@ -21,7 +21,7 @@ import { UnexpectedResponseError } from '../errors/transport.ts';
 import type { RateLimit, ResponseMeta, Search } from '../models.ts';
 import type { PendingPost } from './call.ts';
 import { IDEMPOTENCY_KEY_RETENTION } from './defaults.ts';
-import { makeError } from './make-error.ts';
+import { type ErrorClass, makeError } from './make-error.ts';
 import {
   deletedMessage,
   outcomeUnknownMessage,
@@ -159,7 +159,7 @@ export function unexpectedResponseError(
 }
 
 /** The error class of each typed `status` the API sends. */
-export const TYPED_ERRORS: ReadonlyMap<string, new (message: string) => APIError> = new Map([
+export const TYPED_ERRORS: ReadonlyMap<string, ErrorClass<APIError>> = new Map([
   ['missing_api_key', AuthenticationError],
   ['api_access_disabled', AuthenticationError],
   ['invalid_api_key', AuthenticationError],

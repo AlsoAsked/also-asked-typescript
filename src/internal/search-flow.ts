@@ -6,7 +6,7 @@ import { ASYNC_FIRST_MARGIN, SERVER_SYNCHRONOUS_WAIT } from './defaults.ts';
 import { deletedError, waitTimeoutError } from './failures.ts';
 import type { SearchModel } from './model-classes.ts';
 import type { Bound } from './policy.ts';
-import { metaOf, type ResponseErrors } from './response-errors.ts';
+import { metaOf, type RequestErrors } from './request-errors.ts';
 
 /** The fields of the POST /search body, in the order the SDK sends them. */
 export function searchBody(
@@ -47,7 +47,7 @@ export function asyncDecider(waitBound: Bound): (effectiveTimeout: number) => bo
 
 /** Decodes a successful body, turning a body that doesn't decode into `UnexpectedResponseError`. */
 export function decodeOrUnexpected<T>(
-  errors: ResponseErrors,
+  errors: RequestErrors,
   { exchange, reply }: Pick<Outcome, 'exchange' | 'reply'>,
   decode: (wire: unknown) => T,
   resendKey: string | null = null,
@@ -70,7 +70,7 @@ export function decodeOrUnexpected<T>(
  * @returns The account.
  */
 export function readAccount(
-  errors: ResponseErrors,
+  errors: RequestErrors,
   outcome: Outcome,
 ): ReturnType<typeof decodeAccount> {
   return decodeOrUnexpected(errors, outcome, (wire) => decodeAccount(wire, outcome.meta));
@@ -83,7 +83,7 @@ export function readAccount(
  * @param outcome - The successful response.
  * @returns The page.
  */
-export function readPage(errors: ResponseErrors, outcome: Outcome): ReturnType<typeof decodePage> {
+export function readPage(errors: RequestErrors, outcome: Outcome): ReturnType<typeof decodePage> {
   return decodeOrUnexpected(errors, outcome, (wire) => decodePage(wire, outcome.meta));
 }
 
@@ -94,7 +94,7 @@ export function readPage(errors: ResponseErrors, outcome: Outcome): ReturnType<t
  * @param outcome - The successful response.
  * @returns The search.
  */
-export function readSearch(errors: ResponseErrors, outcome: Outcome): SearchModel {
+export function readSearch(errors: RequestErrors, outcome: Outcome): SearchModel {
   return decodeOrUnexpected(errors, outcome, (wire) => decodeSearch(wire, outcome.meta));
 }
 
@@ -104,7 +104,7 @@ export function readSearch(errors: ResponseErrors, outcome: Outcome): SearchMode
  * @returns The search, and whether the call is finished, so no wait follows.
  */
 export function startedSearch(
-  errors: ResponseErrors,
+  errors: RequestErrors,
   outcome: Outcome,
   state: SearchState,
   wait: boolean,
@@ -137,7 +137,7 @@ export function startedSearch(
  * @returns The complete search, or null while it is still running.
  */
 export function polledSearch(
-  errors: ResponseErrors,
+  errors: RequestErrors,
   outcome: Outcome,
   state: SearchState,
 ): Search | null {

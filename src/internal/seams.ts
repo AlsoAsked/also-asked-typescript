@@ -27,6 +27,9 @@ export interface Seams {
   observeConfig: ((config: ClientConfig) => void) | undefined;
 }
 
+/** The longest delay `setTimeout` takes: a larger one fires at once, so a longer wait is clamped to this. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 /**
  * Returns the error an aborted signal stands for: its reason, or the standard `AbortError`.
  *
@@ -79,9 +82,6 @@ async function realSleep(ms: number, signal: AbortSignal | undefined): Promise<v
     clearTimeout(timer);
   }
 }
-
-/** The longest delay `setTimeout` takes: a larger one fires at once, so a longer wait is clamped to this. */
-const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /**
  * The real clock, timers, randomness and key generator.

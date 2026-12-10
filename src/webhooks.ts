@@ -9,10 +9,10 @@ import { concatBytes } from './internal/bytes.ts';
 import { WEBHOOK_MAX_BODY_BYTES, WEBHOOK_TOLERANCE_SECONDS } from './internal/defaults.ts';
 import { makeError } from './internal/make-error.ts';
 import {
-  checkSigningKey,
   SIGNATURE_HEADER,
   signatureMatches,
   TIMESTAMP_HEADER,
+  validateSigningKey,
 } from './internal/signing.ts';
 import { decodeWebhook } from './internal/webhook-decode.ts';
 import type { WebhookEvent } from './models.ts';
@@ -63,13 +63,13 @@ export interface WebhookRequest {
   } | null;
 }
 
-type HeaderBag =
-  | Readonly<Record<string, string | readonly string[] | undefined>>
-  | {
-      get(name: string): string | null;
-    };
+interface HeaderGetter {
+  get(name: string): string | null;
+}
 
-function isHeaderGetter(headers: HeaderBag): headers is { get(name: string): string | null } {
+type HeaderBag = Readonly<Record<string, string | readonly string[] | undefined>> | HeaderGetter;
+
+function isHeaderGetter(headers: HeaderBag): headers is HeaderGetter {
   return typeof (headers as { get?: unknown }).get === 'function';
 }
 
@@ -112,7 +112,7 @@ async function verifyBytes(
   signingKey: string,
   now: () => number,
 ): Promise<WebhookEvent> {
-  checkSigningKey(signingKey);
+  validateSigningKey(signingKey);
   const timestamp = headerValue(headers, TIMESTAMP_HEADER);
   const signature = headerValue(headers, SIGNATURE_HEADER);
   if (timestamp === null || signature === null) {
@@ -347,7 +347,7 @@ export async function verifyWebhookAt(
   }
   const candidate: unknown = first;
   if (isRequest(candidate) && typeof second === 'string') {
-    checkSigningKey(second);
+    validateSigningKey(second);
     const cap = validateMaxBodyBytes(typeof third === 'object' ? third.maxBodyBytes : undefined);
     const body = await readCapped(candidate, cap);
     return await verifyBytes(body, candidate.headers, second, now);

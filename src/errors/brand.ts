@@ -7,10 +7,10 @@ interface ErrorClassInfo {
 
 const registry: WeakMap<object, ErrorClassInfo> = new WeakMap();
 
-const baseBrand: symbol = Symbol.for('alsoasked.AlsoAskedError');
+export const baseBrand: symbol = Symbol.for('alsoasked.AlsoAskedError');
 
 /** Returns whether a value carries a brand, without trusting its prototype chain. */
-function hasBrand(value: unknown, symbol: symbol): boolean {
+export function hasBrand(value: unknown, symbol: symbol): boolean {
   return (
     (typeof value === 'object' || typeof value === 'function') &&
     value !== null &&
@@ -36,7 +36,7 @@ function hasInstance(this: object, value: unknown): boolean {
  * `Symbol.hasInstance`. The name is passed as a string because bundlers may rename classes; `retryable` is the
  * default of the class's errors.
  */
-function brand(
+export function brand(
   errorClass: object,
   name: string,
   { retryable = false }: { readonly retryable?: boolean } = {},
@@ -49,7 +49,7 @@ function brand(
  * Brands a new error: every branded class in its chain adds its brand, and the nearest one gives its name and
  * default `retryable`.
  */
-function brandInstance(error: Error, errorClass: unknown): void {
+export function brandInstance(error: Error, errorClass: unknown): void {
   let info: ErrorClassInfo | undefined;
   let current = errorClass;
   while (typeof current === 'function') {
@@ -76,5 +76,3 @@ function brandInstance(error: Error, errorClass: unknown): void {
     configurable: true,
   });
 }
-
-export { baseBrand, brand, brandInstance, hasBrand };
