@@ -12,11 +12,18 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
-import { argv, execPath } from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { argv } from 'node:process';
+import { parseArgs } from 'node:util';
+import { root, runYarn } from './shared.ts';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
-const [dir, script] = argv.slice(2).filter((arg) => !arg.startsWith('--'));
+const {
+  positionals: [dir, script],
+  values: flags,
+} = parseArgs({
+  args: argv.slice(2),
+  allowPositionals: true,
+  options: { 'update-lockfile': { type: 'boolean' } },
+});
 if (dir === undefined) {
   throw new Error('usage: node scripts/subproject.ts <dir>');
 }
@@ -27,13 +34,10 @@ if (!existsSync(tarball)) {
 }
 
 const install = ['install'];
-if (!argv.includes('--update-lockfile')) {
+if (flags['update-lockfile'] !== true) {
   install.push('--immutable');
 }
-execFileSync(execPath, [`${root}.yarn/releases/yarn-4.19.0.cjs`, ...install], {
-  cwd: project,
-  stdio: 'inherit',
-});
+runYarn(install, project);
 
 const target = `${project}/node_modules/alsoasked`;
 rmSync(target, { recursive: true, force: true });
@@ -41,8 +45,5 @@ mkdirSync(target, { recursive: true });
 execFileSync('tar', ['-xzf', tarball, '-C', target, '--strip-components=1'], { stdio: 'inherit' });
 
 if (script !== undefined) {
-  execFileSync(execPath, [`${root}.yarn/releases/yarn-4.19.0.cjs`, 'run', script], {
-    cwd: project,
-    stdio: 'inherit',
-  });
+  runYarn(['run', script], project);
 }

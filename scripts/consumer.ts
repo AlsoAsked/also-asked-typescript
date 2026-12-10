@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { argv, execPath, exit, stdout } from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 type Result = 'pass' | 'pass*' | 'FAIL';
 
@@ -136,11 +137,11 @@ for (const typescript of typescripts) {
   }
 }
 
-if (argv.includes('--json')) {
-  const jsonFile = argv.at(argv.indexOf('--json') + 1);
-  if (jsonFile !== undefined) {
-    writeFileSync(jsonFile, `${JSON.stringify(outcomes, null, 2)}\n`);
-  }
+const {
+  values: { json: jsonFile },
+} = parseArgs({ args: argv.slice(2), options: { json: { type: 'string' } } });
+if (jsonFile !== undefined) {
+  writeFileSync(jsonFile, `${JSON.stringify(outcomes, null, 2)}\n`);
 }
 const failed = outcomes.filter((outcome) => outcome.result === 'FAIL').length;
 const relaxed = outcomes.filter((outcome) => outcome.result === 'pass*').length;

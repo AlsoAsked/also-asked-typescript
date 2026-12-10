@@ -1,0 +1,122 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { Bound, backoff, boundedDelay, classify } from '../../src/internal/policy.ts';
+import { parseRetryAfter, Reply } from '../../src/internal/reply.ts';
+
+function reply(headers: [string, string][]): Reply {
+  return new Reply(429, headers, new Uint8Array(0), 0);
+}
+
+describe('retry policy', () => {
+  it('keeps the backoff between half and the whole of its cap', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 30 }),
+        fc.double({ min: 0, max: 1, noNaN: true, maxExcluded: true }),
+        (retry, draw) => {
+          const delay = backoff(retry, draw);
+          expect(delay).toBeGreaterThanOrEqual(500);
+          expect(delay).toBeLessThanOrEqual(8000);
+        },
+      ),
+    );
+  });
+
+  it('never retries a 525, 526 or 4xx other than 429 and 409', () => {
+    for (const status of [400, 401, 402, 403, 404, 422, 525, 526]) {
+      const action = classify(
+        {
+          status,
+          typedStatus: null,
+          isPost: true,
+          poll: false,
+          retryAfter: null,
+          retryNumber: 1,
+          conflictAttempt: 1,
+          maxRetryWait: 60_000,
+        },
+        () => 0,
+      );
+      expect(action.kind).toBe('raise');
+    }
+  });
+
+  it('treats a typed internal_server 500 on a POST as not ambiguous', () => {
+    const action = classify(
+      {
+        status: 500,
+        typedStatus: 'internal_server',
+        isPost: true,
+        poll: false,
+        retryAfter: null,
+        retryNumber: 1,
+        conflictAttempt: 1,
+        maxRetryWait: 60_000,
+      },
+      () => 0,
+    );
+    expect(action).toMatchObject({ kind: 'retry', ambiguous: false });
+  });
+
+  it('cuts a sleep at the earliest bound', () => {
+    let now = 0;
+    const bound = new Bound(1000, () => now);
+    now = 400;
+    expect(boundedDelay(5000, [bound, null])).toEqual({ sleep: 600, cut: true });
+    expect(boundedDelay(100, [bound])).toEqual({ sleep: 100, cut: false });
+  });
+});
+
+describe('Retry-After', () => {
+  it('reads whole seconds', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 100_000 }), (seconds) => {
+        expect(parseRetryAfter(reply([['Retry-After', String(seconds)]]), 0)).toBe(seconds * 1000);
+      }),
+    );
+  });
+
+  it('rejects anything that is neither seconds nor an HTTP date', () => {
+    for (const value of [
+      '1.5',
+      '-1',
+      '1e3',
+      'soon',
+      '2026-12-01T12:00:00Z',
+      'Tuesday, 01-Dec-26 12:00:01 GMT',
+    ]) {
+      expect(parseRetryAfter(reply([['Retry-After', value]]), 0)).toBeNull();
+    }
+  });
+
+  it('measures an HTTP date against the response Date', () => {
+    const headers: [string, string][] = [
+      ['Date', 'Tue, 01 Dec 2026 12:00:00 GMT'],
+      ['Retry-After', 'Tue, 01 Dec 2026 12:00:07 GMT'],
+    ];
+    expect(parseRetryAfter(reply(headers), 0)).toBe(7000);
+  });
+
+  it('is unusable with an unparsable Date header', () => {
+    const reply = new Reply(
+      429,
+      [
+        ['Date', 'not a date'],
+        ['Retry-After', 'Tue, 01 Dec 2026 12:00:07 GMT'],
+      ],
+      new Uint8Array(0),
+      0,
+    );
+    expect(parseRetryAfter(reply, 0)).toBeNull();
+  });
+
+  it('is unusable when the date matches the form but is no date', () => {
+    const reply = new Reply(
+      429,
+      [['Retry-After', 'Mon, 99 Dec 2026 99:99:99 GMT']],
+      new Uint8Array(0),
+      0,
+    );
+    expect(parseRetryAfter(reply, 0)).toBeNull();
+  });
+});

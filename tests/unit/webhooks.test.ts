@@ -1,0 +1,181 @@
+import { request as httpRequest } from 'node:http';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+  ConfigurationError,
+  InvalidArgumentError,
+  WebhookBodyTooLargeError,
+  WebhookMalformedBodyError,
+  WebhookVerificationError,
+} from '../../src/index.ts';
+import { sampleWebhookBody, signWebhookForTesting } from '../../src/testing.ts';
+import { verifyWebhook, verifyWebhookAt } from '../../src/webhooks.ts';
+import { listen, NOW, WEBHOOK_KEY } from './support.ts';
+
+describe('webhook verification', () => {
+  it('verifies a signed body and rejects a tampered one', async () => {
+    const body = sampleWebhookBody();
+    const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
+    const event = await verifyWebhookAt(() => NOW, body, headers, WEBHOOK_KEY);
+    expect(event.search.isComplete).toBe(true);
+    const tampered = body.slice();
+    tampered[10] = (tampered[10] ?? 0) + 1;
+    await expect(verifyWebhookAt(() => NOW, tampered, headers, WEBHOOK_KEY)).rejects.toMatchObject({
+      reason: 'signature_mismatch',
+    });
+  });
+
+  it('accepts any header-name casing', async () => {
+    const body = sampleWebhookBody();
+    const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
+    const mixed = Object.fromEntries(
+      Object.entries(headers).map(([name, value]) => [
+        name.replace(
+          /(^|-)([a-z])/gu,
+          (_m, dash: string, letter: string) => dash + letter.toUpperCase(),
+        ),
+        value,
+      ]),
+    );
+    await expect(verifyWebhookAt(() => NOW, body, mixed, WEBHOOK_KEY)).resolves.toBeDefined();
+  });
+
+  it('never accepts a body it was not signed with', async () => {
+    const headers = await signWebhookForTesting(
+      sampleWebhookBody(),
+      WEBHOOK_KEY,
+      new Date(NOW * 1000),
+    );
+    await fc.assert(
+      fc.asyncProperty(fc.uint8Array({ minLength: 1, maxLength: 64 }), async (other) => {
+        await expect(
+          verifyWebhookAt(() => NOW, other, headers, WEBHOOK_KEY),
+        ).rejects.toBeInstanceOf(WebhookVerificationError);
+      }),
+      { numRuns: 25 },
+    );
+  });
+
+  it('refuses a parsed body with the framework fix in its message', async () => {
+    const parsed: unknown = { id: 'x' };
+    await expect(verifyWebhook(parsed as Uint8Array, {}, WEBHOOK_KEY)).rejects.toThrow(
+      'express.raw',
+    );
+  });
+});
+
+describe('webhook request form', () => {
+  it('reads a null body as an empty one, then fails on the signature header', async () => {
+    const request = { headers: { get: (): string | null => null }, body: null };
+    await expect(verifyWebhook(request, '0'.repeat(96))).rejects.toMatchObject({
+      reason: 'missing_header',
+    });
+  });
+
+  it('refuses a blank signing key', async () => {
+    const request = { headers: { get: (): string | null => null }, body: null };
+    await expect(verifyWebhook(request, ' ')).rejects.toBeInstanceOf(ConfigurationError);
+  });
+
+  it('answers a header Map with a verification error and a wide array with an argument error', async () => {
+    const body = sampleWebhookBody();
+    const headers = new Map<string, string>();
+    await expect(
+      verifyWebhook(body, headers as unknown as Headers, WEBHOOK_KEY),
+    ).rejects.toBeInstanceOf(WebhookVerificationError);
+    await expect(
+      verifyWebhook(new Uint16Array(body) as unknown as Uint8Array, {}, WEBHOOK_KEY),
+    ).rejects.toBeInstanceOf(InvalidArgumentError);
+  });
+});
+
+describe('webhook inputs', () => {
+  it('takes the first of a repeated header that the server joined into one string', async () => {
+    const body = sampleWebhookBody();
+    const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
+    const joined = {
+      'x-alsoasked-signature': `${headers['x-alsoasked-signature'] ?? ''}, ${'0'.repeat(96)}`,
+      'x-alsoasked-timestamp': [`${headers['x-alsoasked-timestamp'] ?? ''}, 1`],
+    };
+    await expect(verifyWebhookAt(() => NOW, body, joined, WEBHOOK_KEY)).resolves.toBeDefined();
+  });
+
+  it('verifies the headers of a real request that repeats the signature header', async () => {
+    const body = sampleWebhookBody();
+    const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
+    const server = await listen((request, response) => {
+      verifyWebhookAt(() => NOW, body, request.headers, WEBHOOK_KEY).then(
+        (event) => {
+          response.writeHead(204, { 'x-event': event.eventId ?? '' }).end();
+        },
+        () => {
+          response.writeHead(401).end();
+        },
+      );
+    });
+    try {
+      const { port } = server;
+      const answer = await new Promise<number>((resolve, reject) => {
+        const outgoing = httpRequest(
+          {
+            port,
+            method: 'POST',
+            headers: {
+              'x-alsoasked-signature': [headers['x-alsoasked-signature'] ?? '', '0'.repeat(96)],
+              'x-alsoasked-timestamp': headers['x-alsoasked-timestamp'] ?? '',
+            },
+          },
+          (incoming) => {
+            incoming.resume();
+            resolve(incoming.statusCode ?? 0);
+          },
+        );
+        outgoing.on('error', reject);
+        outgoing.end(body);
+      });
+      expect(answer).toBe(204);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('refuses a body cap that is not a non-negative integer', async () => {
+    const request = (): Request =>
+      new Request('https://example.com/webhook', { method: 'POST', body: '{}' });
+    for (const maxBodyBytes of [Number.NaN, -1, 1.5, Number.POSITIVE_INFINITY]) {
+      await expect(verifyWebhook(request(), WEBHOOK_KEY, { maxBodyBytes })).rejects.toBeInstanceOf(
+        InvalidArgumentError,
+      );
+    }
+    await expect(verifyWebhook(request(), WEBHOOK_KEY, { maxBodyBytes: 1 })).rejects.toBeInstanceOf(
+      WebhookBodyTooLargeError,
+    );
+  });
+
+  it('points an Express request at express.raw instead of crashing', async () => {
+    const expressRequest = { headers: { 'x-alsoasked-signature': 'x' }, body: { parsed: true } };
+    await expect(verifyWebhook(expressRequest as unknown as Request, WEBHOOK_KEY)).rejects.toThrow(
+      'express.raw',
+    );
+  });
+});
+
+describe('v1 webhook bodies', () => {
+  it('reports a v1 body whose queries or results have the wrong shape as malformed', async () => {
+    const shapes = [
+      '"queries":"x"',
+      '"queries":[1]',
+      '"queries":[{"term":"a","results":"x"}]',
+      '"queries":[{"term":"a","results":[1]}]',
+    ];
+    for (const shape of shapes) {
+      const body = new TextEncoder().encode(
+        `{"id":"9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba","status":"success",${shape}}`,
+      );
+      const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
+      await expect(verifyWebhookAt(() => NOW, body, headers, WEBHOOK_KEY)).rejects.toBeInstanceOf(
+        WebhookMalformedBodyError,
+      );
+    }
+  });
+});

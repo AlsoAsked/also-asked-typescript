@@ -1,32 +1,18 @@
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import process from 'node:process';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { inspect } from 'node:util';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   AlsoAskedClient,
   APIConnectionError,
-  APIError,
   APITimeoutError,
   ConfigurationError,
-  RateLimitError,
-  SearchOutcomeUnknownError,
   UnexpectedResponseError,
-  verifyWebhook,
 } from '../../src/index.ts';
-import { parseRetryAfter, Reply } from '../../src/internal/reply.ts';
-import { RUNNING, SEARCH, scripted } from './support.ts';
-
-const ACCOUNT = {
-  id: '6G8QgoK9ar0E1pB7Rl0LN5mxljdAvBWb',
-  name: 'Example',
-  email: 'example@example.com',
-  plan_type: 'pro',
-  credits: 110,
-  web_credits: 100,
-  api_credits: 10,
-  credits_reset_at: '2023-02-01T00:00:00+00:00',
-  registered_at: '2023-01-01T00:00:00+00:00',
-};
+import { Exchange, requestSpec } from '../../src/internal/call.ts';
+import { Reply } from '../../src/internal/reply.ts';
+import { ResponseErrors } from '../../src/internal/response-errors.ts';
+import { decodeOrUnexpected } from '../../src/internal/search-flow.ts';
+import { ACCOUNT, GZIP, listen, scripted } from './support.ts';
 
 describe('responses', () => {
   it('reads the Ray ID of a Cloudflare JSON body when no header has one', async () => {
@@ -59,152 +45,145 @@ describe('responses', () => {
     await expect(client.getAccount()).rejects.toMatchObject({ retryable: true, attempts: 2 });
     expect(requests).toHaveLength(2);
   });
-});
 
-describe('limits on time', () => {
-  it('ends startSearch with the outcome unknown when its 409 budget is spent', async () => {
-    const { client } = scripted([
-      {
-        status: 409,
-        body: { status: 'idempotency_key_in_progress', message: 'busy' },
-        headers: { 'retry-after': '1' },
-        delay: 16_000,
-      },
-    ]);
-    await expect(client.startSearch('x')).rejects.toThrow('6 minutes');
+  it('treats a complete compressed body that is not JSON as an unexpected response', async () => {
+    for (const body of ['<html>maintenance</html>', '"ok"', '42']) {
+      const { client, requests } = scripted([{ body, headers: GZIP }]);
+      await expect(client.getAccount()).rejects.toBeInstanceOf(UnexpectedResponseError);
+      expect(requests).toHaveLength(1);
+    }
   });
 
-  it('cuts a backoff at the wait timeout and keeps the key', async () => {
-    const { client } = scripted([{ fault: 'reset' }]);
+  it('treats a compressed body cut inside a JSON document as a cut-off transfer', async () => {
+    const cuts = [
+      '  {"id":"x"',
+      '[1,2  \n',
+      '{"credits":5,"rate_limit":{"limit":10}',
+      '{"name":"a \\"quoted\\" brace }',
+    ];
+    for (const body of cuts) {
+      const { client } = scripted([{ body, headers: GZIP }], { maxRetries: 0 });
+      await expect(client.getAccount()).rejects.toBeInstanceOf(APIConnectionError);
+    }
+  });
+
+  it('reads a complete compressed body whose strings hold braces and quotes', async () => {
+    const account = {
+      id: '6G8QgoK9ar0E1pB7Rl0LN5mxljdAvBWb',
+      name: 'a}"b\\',
+      email: 'example@example.com',
+      plan_type: 'pro',
+      credits: 110,
+      web_credits: 100,
+      api_credits: 10,
+      credits_reset_at: '2023-02-01T00:00:00+00:00',
+      registered_at: '2023-01-01T00:00:00+00:00',
+    };
+    const { client } = scripted([{ body: `\n${JSON.stringify(account)}\n`, headers: GZIP }]);
+    expect((await client.getAccount()).credits).toBe(110);
+  });
+
+  it('names the endpoint without its query in an error message', async () => {
+    const { client } = scripted([{ status: 503, body: 'down' }], { maxRetries: 0 });
     const error = await client
-      .performSearch('x', { waitTimeout: 300 })
+      .listSearches({ page: 2, count: 5 })
       .catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(SearchOutcomeUnknownError);
-    expect((error as SearchOutcomeUnknownError).idempotencyKey).toBe('key-1');
+    expect(String((error as Error).message)).not.toContain('?page');
+    expect(String((error as Error).message)).toContain('GET /search.');
   });
 
-  it('refuses at once when the wait timeout is zero', async () => {
-    const { client, requests } = scripted([{ body: SEARCH }]);
-    await expect(client.performSearch('x', { waitTimeout: 0 })).rejects.toBeInstanceOf(
-      APITimeoutError,
+  it('rethrows a decoder bug instead of calling it the server’s fault', () => {
+    const exchange = new Exchange(
+      requestSpec(
+        { requestTimeout: 1, timeoutIsDefault: true, maxRetries: 0, maxRetryWait: 0 },
+        { method: 'GET', path: '/account' },
+      ),
     );
-    expect(requests).toHaveLength(0);
+    const reply = new Reply(200, [], new TextEncoder().encode('{}'), 0);
+    expect(() =>
+      decodeOrUnexpected(new ResponseErrors(() => 0), { exchange, reply }, () => {
+        throw new TypeError('a bug');
+      }),
+    ).toThrow(TypeError);
   });
+});
 
-  it('raises the 429 when the wait timeout ends its sleep', async () => {
-    const { client } = scripted([
-      {
-        status: 429,
-        body: { status: 'rate_limit_exceeded', message: 'slow down' },
-        headers: { 'retry-after': '30' },
-      },
-    ]);
-    await expect(client.performSearch('x', { waitTimeout: 5000 })).rejects.toBeInstanceOf(
-      RateLimitError,
-    );
-  });
-
-  it('stops a body that arrives after the wait timeout', async () => {
-    const { client } = scripted([{ body: SEARCH, bodyDelay: 5000 }], { maxRetries: 0 });
-    await expect(client.performSearch('x', { waitTimeout: 1000 })).rejects.toBeInstanceOf(
-      SearchOutcomeUnknownError,
-    );
-  });
-
-  it('bounds a poll by the wait timeout', async () => {
-    const { client } = scripted([{ body: RUNNING }]);
-    await expect(client.waitForSearch(SEARCH.id, { waitTimeout: 7000 })).rejects.toMatchObject({
-      searchId: SEARCH.id,
+describe('request calls over real HTTP', () => {
+  it('sends nothing to a server when the API key is not one a header can carry', async () => {
+    let hits = 0;
+    const server = await listen((_request, response) => {
+      hits += 1;
+      response.end();
     });
+    try {
+      expect(() => new AlsoAskedClient('aa-sandbox-ab\u2192cd', { baseUrl: server.base })).toThrow(
+        ConfigurationError,
+      );
+      expect(hits).toBe(0);
+    } finally {
+      await server.close();
+    }
   });
 });
 
-describe('cancellation', () => {
-  it('rethrows the abort while it confirms a delete', async () => {
-    const controller = new AbortController();
-    const { client } = scripted([
-      { status: 500, body: { status: 'internal_server', message: 'x' } },
-      { status: 404, body: { status: 'not_found', message: 'gone' } },
-      {
-        before: () => {
-          controller.abort();
-        },
-        body: { ...SEARCH, deleted: true },
-      },
-    ]);
-    await expect(
-      client.deleteSearch(SEARCH.id, { signal: controller.signal }),
-    ).rejects.toMatchObject({
-      name: 'AbortError',
+describe('an injected fetch', () => {
+  it('keeps the API key out of util.inspect when an injected fetch throws the request', async () => {
+    const key = 'aa-sandbox-secretkey0000000000';
+    const httpClient = (_url: unknown, init?: RequestInit): Promise<Response> =>
+      Promise.reject(
+        Object.assign(new TypeError('fetch failed'), {
+          init,
+          request: new Request('https://x.example', init),
+        }),
+      );
+    const client = new AlsoAskedClient(key, { httpClient, maxRetries: 0 });
+    const error = await client.getAccount().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(APIConnectionError);
+    expect(inspect(error, { depth: 10, showHidden: true })).not.toContain(key);
+  });
+
+  it('wraps a thing an injected fetch throws that is not an Error as an Error cause', async () => {
+    for (const thrown of ['boom', 42, null]) {
+      const httpClient = (): Promise<Response> => Promise.reject(thrown);
+      const client = new AlsoAskedClient('aa-sandbox-thrown0000000000000', {
+        httpClient,
+        maxRetries: 0,
+      });
+      const error = await client.getAccount().catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(APIConnectionError);
+      const { cause } = error as APIConnectionError;
+      if (thrown === null) {
+        expect(cause).toBeNull();
+      } else {
+        expect(cause).toBeInstanceOf(Error);
+      }
+    }
+  });
+
+  it('treats an answer from an injected fetch that followed a redirect as a redirect', async () => {
+    const httpClient = (): Promise<Response> => {
+      const response = Response.json({ id: 'x', credits: 1 });
+      Object.defineProperty(response, 'redirected', { value: true });
+      Object.defineProperty(response, 'url', { value: 'https://other.example/account' });
+      return Promise.resolve(response);
+    };
+    const client = new AlsoAskedClient('aa-sandbox-redir0000000000000', { httpClient });
+    await expect(client.getAccount()).rejects.toMatchObject({
+      constructor: UnexpectedResponseError,
+      location: 'https://other.example/account',
     });
-  });
-
-  it('accepts a delete confirmed by a GET', async () => {
-    const { client } = scripted([
-      { status: 500, body: { status: 'internal_server', message: 'x' } },
-      { status: 404, body: { status: 'not_found', message: 'gone' } },
-      { body: { ...SEARCH, deleted: true } },
-    ]);
-    await expect(client.deleteSearch(SEARCH.id)).resolves.toMatchObject({ replayed: false });
-  });
-});
-
-describe('Retry-After', () => {
-  it('is unusable with an unparsable Date header', () => {
-    const reply = new Reply(
-      429,
-      [
-        ['Date', 'not a date'],
-        ['Retry-After', 'Tue, 01 Dec 2026 12:00:07 GMT'],
-      ],
-      new Uint8Array(0),
-      0,
-    );
-    expect(parseRetryAfter(reply, 0)).toBeNull();
-  });
-
-  it('is unusable when the date matches the form but is no date', () => {
-    const reply = new Reply(
-      429,
-      [['Retry-After', 'Mon, 99 Dec 2026 99:99:99 GMT']],
-      new Uint8Array(0),
-      0,
-    );
-    expect(parseRetryAfter(reply, 0)).toBeNull();
-  });
-});
-
-describe('webhook request form', () => {
-  it('reads a null body as an empty one, then fails on the signature header', async () => {
-    const request = { headers: { get: (): string | null => null }, body: null };
-    await expect(verifyWebhook(request, '0'.repeat(96))).rejects.toMatchObject({
-      reason: 'missing_header',
-    });
-  });
-
-  it('refuses a blank signing key', async () => {
-    const request = { headers: { get: (): string | null => null }, body: null };
-    await expect(verifyWebhook(request, ' ')).rejects.toBeInstanceOf(ConfigurationError);
-  });
-});
-
-describe('error classes defined by an app', () => {
-  it('keep the ordinary instanceof rules', () => {
-    class AppError extends APIError {}
-    const error = new AppError('app');
-    expect(error).toBeInstanceOf(AppError);
-    expect(error).toBeInstanceOf(APIError);
-    expect(new APIError('sdk')).not.toBeInstanceOf(AppError);
   });
 });
 
 describe('over a real socket', () => {
-  let server: Server;
+  let server: LocalServer;
   let base = '';
   let hits = 0;
+  // The next account request is answered 503 once, so a retry has something to recover from.
+  let failNextAccount = false;
 
   beforeAll(async () => {
-    server = createServer((request, response) => {
+    server = await listen((request, response) => {
       hits += 1;
       if (request.url === '/v1.1/search/slow') {
         setTimeout(() => {
@@ -212,7 +191,8 @@ describe('over a real socket', () => {
         }, 1000);
         return;
       }
-      if (request.url === '/v1.1/account' && hits === 1) {
+      if (request.url === '/v1.1/account' && failNextAccount) {
+        failNextAccount = false;
         response.writeHead(503, { 'content-type': 'application/json' });
         response.end('{"message":"down"}');
         return;
@@ -220,21 +200,20 @@ describe('over a real socket', () => {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify(ACCOUNT));
     });
-    await new Promise<void>((resolve) => {
-      server.listen(0, '127.0.0.1', resolve);
-    });
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1.1`;
+    ({ base } = server);
+  });
+
+  beforeEach(() => {
+    hits = 0;
+    failNextAccount = false;
   });
 
   afterAll(async () => {
-    server.closeAllConnections();
-    await new Promise((resolve) => {
-      server.close(resolve);
-    });
+    await server.close();
   });
 
   it('retries after a real backoff and reads the account', async () => {
-    hits = 0;
+    failNextAccount = true;
     const client = new AlsoAskedClient('aa-sandbox-real00000000000000', {
       baseUrl: base,
       maxRetries: 1,
@@ -260,7 +239,7 @@ describe('over a real socket', () => {
   });
 
   it('sleeps on the real clock and honours a signal', async () => {
-    hits = 0;
+    failNextAccount = true;
     const client = new AlsoAskedClient('aa-sandbox-real00000000000000', {
       baseUrl: base,
       maxRetries: 2,
@@ -277,7 +256,6 @@ describe('over a real socket', () => {
   it('reads the key and base URL from the environment', async () => {
     process.env['ALSOASKED_API_KEY'] = 'aa-sandbox-env0000000000000000';
     process.env['ALSOASKED_BASE_URL'] = base;
-    hits = 1;
     try {
       expect((await AlsoAskedClient.fromEnv().getAccount()).credits).toBe(110);
     } finally {
@@ -285,5 +263,25 @@ describe('over a real socket', () => {
       delete process.env['ALSOASKED_BASE_URL'];
     }
     expect(() => AlsoAskedClient.fromEnv()).toThrow(ConfigurationError);
+  });
+});
+
+describe('timers', () => {
+  it('keeps a requestTimeout above the timer limit from firing at once', async () => {
+    const server = await listen((_request, response) => {
+      response
+        .setHeader('content-type', 'application/json')
+        .end(JSON.stringify({ id: 'x', credits: 1 }));
+    });
+    try {
+      const client = new AlsoAskedClient('aa-sandbox-big00000000000000', {
+        baseUrl: server.base,
+        requestTimeout: 2 ** 31,
+        maxRetries: 0,
+      });
+      expect((await client.getAccount()).credits).toBe(1);
+    } finally {
+      await server.close();
+    }
   });
 });
