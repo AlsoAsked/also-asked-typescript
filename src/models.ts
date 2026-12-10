@@ -82,6 +82,13 @@ export interface Result {
    * Yields this question's children and their descendants, depth first (pre-order).
    *
    * @returns The descendants, parents before children.
+   *
+   * @example
+   * ```ts
+   * for (const descendant of result.resultsDepthFirst()) {
+   *   console.log(descendant.question);
+   * }
+   * ```
    */
   resultsDepthFirst(): IterableIterator<Result>;
 }
@@ -108,12 +115,28 @@ export interface Query {
    * have none.
    */
   readonly results: readonly Result[];
-  /** Whether `status` is `success`. */
+  /**
+   * Whether `status` is `success`.
+   *
+   * @example
+   * ```ts
+   * if (!query.isSuccess) {
+   *   console.log(`${query.term}: ${query.status}`);
+   * }
+   * ```
+   */
   readonly isSuccess: boolean;
   /**
    * Yields every question of the term, depth first (pre-order).
    *
    * @returns The questions, parents before children.
+   *
+   * @example
+   * ```ts
+   * for (const result of query.resultsDepthFirst()) {
+   *   console.log(result.question);
+   * }
+   * ```
    */
   resultsDepthFirst(): IterableIterator<Result>;
 }
@@ -150,14 +173,39 @@ export interface Search {
   readonly queries: readonly Query[];
   /** Metadata of the last response, or `null` on a search parsed from a webhook. */
   readonly meta: ResponseMeta | null;
-  /** Whether the search is complete: `success`, `no_results` or `error`. */
+  /**
+   * Whether the search is complete: `success`, `no_results` or `error`.
+   *
+   * @example
+   * ```ts
+   * if (search.isComplete) {
+   *   console.log(search.queries.length);
+   * }
+   * ```
+   */
   readonly isComplete: boolean;
-  /** Whether the search was deleted. */
+  /**
+   * Whether the search was deleted.
+   *
+   * @example
+   * ```ts
+   * if (search.isDeleted) {
+   *   console.log(`${search.id} was deleted`);
+   * }
+   * ```
+   */
   readonly isDeleted: boolean;
   /**
    * Yields every question of every query, depth first (pre-order).
    *
    * @returns The questions, parents before children.
+   *
+   * @example
+   * ```ts
+   * for (const result of search.resultsDepthFirst()) {
+   *   console.log(result.question);
+   * }
+   * ```
    */
   resultsDepthFirst(): IterableIterator<Result>;
 }
@@ -192,7 +240,16 @@ export interface SearchSummary {
   readonly cachedAt: Date | null;
   /** The search's terms. */
   readonly terms: readonly string[];
-  /** Whether the search was deleted. */
+  /**
+   * Whether the search was deleted.
+   *
+   * @example
+   * ```ts
+   * if (search.isDeleted) {
+   *   console.log(`${search.id} was deleted`);
+   * }
+   * ```
+   */
   readonly isDeleted: boolean;
 }
 

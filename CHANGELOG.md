@@ -85,6 +85,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The release verify job runs `scripts/api-break.ts`, which compares the API reports with the previous release
+  tag's (report only until a stable tag is the baseline), and `mise run lint` runs yamllint on `.yarnrc.yml`.
+- `@example` blocks on the client constructor and the model helpers (`isComplete`, `isDeleted`, `isSuccess`,
+  `resultsDepthFirst`); `yarn lint` fails when an operation or helper of the names table has none. The doc
+  comments give every call's worst-case blocking time and say a generated key is lost on cancellation.
 - A poll that fails after a lost `POST /search` raises its own error (`NotFoundError`, `ServerError` or
   `SearchWaitTimeoutError`) instead of `SearchOutcomeUnknownError`, which only a POST can raise.
 - A `waitTimeout` that is `NaN` or negative is an `InvalidArgumentError`, and a timer longer than `setTimeout`

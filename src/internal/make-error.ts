@@ -20,14 +20,18 @@ export type ErrorFields<E extends AlsoAskedError> = {
  */
 function scrubbed(error: unknown, depth = 0): unknown {
   if (!(error instanceof Error)) {
-    return error === undefined || error === null ? error : new Error(String(error));
+    return error === undefined || error === null
+      ? error
+      : new Error(typeof error === 'string' ? error : 'a non-error was thrown');
   }
   const copy = new Error(error.message, {
     ...(depth < 4 && error.cause !== undefined ? { cause: scrubbed(error.cause, depth + 1) } : {}),
   });
   copy.name = error.name;
-  copy.stack = error.stack;
-  const { code } = error as { code?: unknown };
+  if (error.stack !== undefined) {
+    copy.stack = error.stack;
+  }
+  const code: unknown = Reflect.get(error, 'code');
   if (typeof code === 'string') {
     Object.defineProperty(copy, 'code', { value: code, enumerable: true });
   }
