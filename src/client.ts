@@ -7,6 +7,7 @@ import {
   validateIdempotencyKey,
   validateInteger,
   validateSearchId,
+  validateSignal,
   validateTerms,
   validateWaitTimeout,
 } from './internal/arguments.ts';
@@ -321,7 +322,8 @@ export class AlsoAskedClient {
    *
    * @remarks
    * Under the defaults it can block for about 2.8 minutes to the last response headers (the POST's retries, and up
-   * to 15 seconds of 409 retries). Get the result from a webhook event or {@link AlsoAskedClient.waitForSearch}.
+   * to 15 seconds of 409 retries), and by the 20-minute default `waitTimeout`, which only a very large `maxRetries`
+   * can reach. Get the result from a webhook event or {@link AlsoAskedClient.waitForSearch}.
    * Cancelling neither stops nor refunds the search, and a key the SDK generated is lost on cancellation unless you
    * read or supplied it: pass your own `idempotencyKey`. If it raises
    * `SearchOutcomeUnknownError`, the search may have been created and charged: to get it without paying twice,
@@ -376,6 +378,7 @@ export class AlsoAskedClient {
     },
   ): Promise<Search> {
     const valid = validateSearchId(searchId);
+    validateSignal(options?.signal);
     const waitTimeout = validateWaitTimeout(options?.waitTimeout);
     const state = SearchState.resume(valid, this.#seams.now());
     const waitBound = new Bound(waitTimeout ?? WAIT_TIMEOUT, () => this.#seams.monotonic());
@@ -411,6 +414,7 @@ export class AlsoAskedClient {
     const page = options?.page ?? 1;
     validateInteger('page', page);
     validateInteger('count', count);
+    validateSignal(options?.signal);
     return this.#walkSearches(page, count, options?.signal);
   }
 
@@ -458,6 +462,7 @@ export class AlsoAskedClient {
 
   /** Sends a request with the client's limits for whatever the call doesn't set. */
   async #send(input: RequestInput): ReturnType<RetryLoop['request']> {
+    validateSignal(input.signal);
     return await this.#loop.request(
       requestSpec(
         {

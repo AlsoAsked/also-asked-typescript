@@ -291,7 +291,7 @@ export class RequestErrors {
       return waitTimeoutError(knownId, {
         key: spec.idempotencyKey,
         lastSearch: state?.lastSearch ?? null,
-        identity: exchange.attemptNumber > 0 ? exchange.identity() : null,
+        identity: exchange.attemptNumber > 0 ? exchange.identity() : (state?.lastIdentity ?? null),
         // Before this request's first attempt the last response is the previous request's; after one, a request
         // that got no response carries none.
         meta: exchange.attemptNumber > 0 ? meta : (state?.lastMeta ?? null),

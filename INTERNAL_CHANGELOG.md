@@ -71,6 +71,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
     `InvalidArgumentError`; `startSearch` ignores a `waitTimeout`; `iterateSearches` validates its arguments when it
     is called; a signal's own reason is what a cancelled call rejects with; `fromEnv()` treats an environment it
     can't read (Deno without `--allow-env`) as unset.
+  - A `null` `signal` is an `InvalidArgumentError` on every call, a wait that ends before its first attempt keeps
+    the last request IDs in its message, `startSearch`'s docs name the 20-minute default bound, and the headers are
+    a literal object under a range suppression instead of `Object.fromEntries`.
   - The mirrored `asyncRetry` flag, the repeated `metaOf` and `identityOf`, the second conflict-budget check and the
     IPv6 loopback pattern are gone.
 - The conformance submodule moves to `contract-v1.1.12`, which doesn't run `wire/compressed-body-short#gzip-no-trailer` for
