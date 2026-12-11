@@ -339,7 +339,7 @@ jobs:
             *-*) dist_tag=next ;;
             *) dist_tag=latest ;;
           esac
-          node "$NPM_CLI" stage publish "dist/alsoasked-$version.tgz" --tag "$dist_tag"
+          node "$NPM_CLI" stage publish "./dist/alsoasked-$version.tgz" --tag "$dist_tag"
           {
             echo "### Staged on npm"
             echo
