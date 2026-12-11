@@ -82,6 +82,7 @@ jobs:
           version="${TAG#v}"
           node .yarn/releases/yarn-4.19.0.cjs build
           node scripts/pack.ts
+          rm -rf dist
           mkdir dist
           cp .cache/package/alsoasked.tgz "dist/alsoasked-$version.tgz"
           node scripts/check-package.ts "dist/alsoasked-$version.tgz" --tag "$TAG"
