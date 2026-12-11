@@ -3,8 +3,6 @@
 The official TypeScript and JavaScript client for the [AlsoAsked API](https://developers.alsoasked.com). Give it a list
 of terms and get back the People Also Ask questions for each one, as a tree of typed objects.
 
-> This package is a pre-release; names may change before 1.0.0.
-
 ## Install
 
 ```sh
