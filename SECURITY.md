@@ -33,7 +33,7 @@ Releases carry an npm provenance statement and a GitHub build attestation. Check
 `gh attestation verify` (gh 2.102.0 or later):
 
 ```sh
-gh attestation verify alsoasked-1.0.0-beta.1.tgz \
+gh attestation verify alsoasked-1.0.0.tgz \
   --repo AlsoAsked/also-asked-typescript \
   --signer-workflow AlsoAsked/also-asked-typescript/.github/workflows/release.yml
 ```

@@ -45,7 +45,7 @@ run = [
   "vale README.md CHANGELOG.md",
   "python3 conformance/tools/sync_shared.py --check .",
   "python3 conformance/ci/release/check_template.py .",
-  "python3 conformance/tools/readme_check.py README.md --language typescript --pre-release",
+  "python3 conformance/tools/readme_check.py README.md --language typescript",
   "python3 conformance/tools/snippets.py check --language typescript",
 ]
 
