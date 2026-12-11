@@ -74,6 +74,8 @@ jobs:
         env:
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
         run: mise run lint
+      - name: Docs check
+        run: mise run docs:check
 
   check:
     name: check

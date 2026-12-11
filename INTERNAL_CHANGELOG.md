@@ -62,6 +62,9 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- The conformance submodule moves to contract-v1.1.19. The new `docs:check` task (in `mise run check`, and a CI
+  step after the lint) clones the spec repo and lists the developer docs blocks the next docs sync changes; it fails
+  only on a docs marker whose example region is gone.
 - Every example that turns retries off says why, because readers and the developer docs copy examples as the
   recommended setup: `iterate-searches` says to keep the default in production, `retry-loop` that its loop does the
   retrying, and `configuration` (and so the README) what `maxRetries: 0` does. `bulk-search` and the BullMQ
