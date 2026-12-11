@@ -3,6 +3,8 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AlsoAskedClient, RateLimitError } from 'alsoasked';
 
+// Production: leave `maxRetryWait` at its default; 0 throws at the first rate limit to show
+// the resume below.
 const client = AlsoAskedClient.fromEnv({ maxRetryWait: 0 });
 const seen = new Set<string>();
 let page = 1;
