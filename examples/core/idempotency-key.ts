@@ -1,13 +1,14 @@
-// Create the idempotency key before the call and keep it for safe retries.
+// Create the idempotency key once, keep it with the job, and pass it each time the job runs.
 // snippet:start idempotency_key helper.newIdempotencyKey
 import { AlsoAskedClient } from 'alsoasked';
 
 const client = AlsoAskedClient.fromEnv();
-const key = client.newIdempotencyKey();
-console.log('Stored the key with the job');
+const terms = ['When to plant out broad beans?'];
 
-const search = await client.performSearch('When to plant out broad beans?', {
-  idempotencyKey: key,
-});
+// Once, when you create the job. Store it with the job.
+const key = client.newIdempotencyKey();
+
+// Each time the job runs. A repeat returns the search the key created and doesn't charge again.
+const search = await client.performSearch(terms, { idempotencyKey: key });
 console.log(`Search ${search.id}: ${search.status}`);
 // snippet:end

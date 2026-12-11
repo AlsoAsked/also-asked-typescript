@@ -5,7 +5,7 @@
  * Usage: node scripts/memory-budget.ts   (after `mise run pack`, which installs the tarball into tests/package)
  *
  * It generates the body, then decodes it in a fresh process with `tests/package/memory-decode.mjs`, so the peak is
- * the decode's own. It records a figure for the README and the release runbook and gates nothing except that the
+ * the decode's own. It records a figure for the docs page and the release runbook and gates nothing except that the
  * decode must complete. It runs in each release's verify job and on demand, not on every push.
  */
 import { execFileSync } from 'node:child_process';

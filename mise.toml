@@ -24,7 +24,7 @@ description = "Check the release preconditions and push the annotated tag: mise 
 run = "python3 conformance/ci/release/release.py"
 
 [tasks.fmt]
-description = "Format the code and JSON, and regenerate the locale constants and the README and llms.txt snippets"
+description = "Format the code and JSON, and regenerate the locale constants and the README snippets"
 run = [
   "$YARN locales",
   "$YARN format",
