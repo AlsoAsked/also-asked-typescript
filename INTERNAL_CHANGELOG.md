@@ -62,6 +62,19 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
+- The README follows the new template of the conformance contract (v1.1.18): eleven short sections
+  led by tasks, about 60 % of the length. The network and timeout notes, the blocking times, the large-body figures, the
+  webhook delivery facts, the framework table and the retry, rate-limit, serverless and queue-job recipes leave it for
+  the SDK's docs page and `examples/`; the supported versions and the release verification move to SECURITY.md.
+- Every runnable README block is still an example region. New: `core/search-options.ts`, `core/catch-errors.ts`,
+  `core/configuration.ts` and `core/sign-webhook.ts`, each in `scripts/run-examples.ts` with its expected output.
+  `core/idempotency-key.ts` reads as the README's recipe, and the Express webhook handler has its deploy notes above
+  the region, so the README shows the handler without them.
+- `llms.txt` is removed, with its mention in the `fmt` task: nothing in this repo read it but the snippet sync.
+- SECURITY.md states the deprecation rule of plan section 4.9, as the PHP SDK's does: deprecated in a minor release,
+  removed only in a later major and at least six months later. It said one minor release.
+- The conformance submodule moves from contract-v1.1.17 to the contract-v1.1.18 tag, which holds this template, its
+  README check and the mock sessions of the new examples.
 - Fixes from the pre-release review, each with a test:
   - `verifyWebhook` dispatches on its first argument and then validates the signing key, so an unset key is a
     `ConfigurationError`, missing headers are an `InvalidArgumentError` naming `headers`, and an `ArrayBuffer` body

@@ -23,6 +23,7 @@ const RUNNABLE: Readonly<Record<string, string>> = {
   quickstart: 'core/quickstart.ts',
   get_account: 'core/get-account.ts',
   perform_search: 'core/perform-search.ts',
+  search_options: 'core/search-options.ts',
   start_and_wait: 'core/start-and-wait.ts',
   get_search: 'core/get-search.ts',
   delete_search: 'core/delete-search.ts',
@@ -30,7 +31,9 @@ const RUNNABLE: Readonly<Record<string, string>> = {
   iterate_searches: 'core/iterate-searches.ts',
   idempotency_key: 'core/idempotency-key.ts',
   custom_http_client: 'core/custom-http-client.ts',
+  configuration: 'core/configuration.ts',
   handle_errors: 'core/handle-errors.ts',
+  catch_errors: 'core/catch-errors.ts',
   safe_resend: 'core/safe-resend.ts',
   retry_loop: 'core/retry-loop.ts',
   rate_limits: 'core/rate-limits.ts',
@@ -40,9 +43,10 @@ const RUNNABLE: Readonly<Record<string, string>> = {
   queue_job: 'jobs/bullmq/job.ts',
   serverless: 'nextjs/run-serverless.ts',
   verify_webhook: 'core/verify-webhook.ts',
+  sign_webhook: 'core/sign-webhook.ts',
   testing: 'core/testing.ts',
 };
-const NO_SESSION: ReadonlySet<string> = new Set(['verify_webhook', 'testing']);
+const NO_SESSION: ReadonlySet<string> = new Set(['verify_webhook', 'sign_webhook', 'testing']);
 
 async function openSession(base: string, name: string): Promise<string> {
   const response = await fetch(`${base}/_mock/sessions`, {

@@ -17,20 +17,24 @@ To run one by hand, set `ALSOASKED_API_KEY` to a sandbox key and run `node core/
 | [core/quickstart.ts](core/quickstart.ts) | The README quick start: `fromEnv()`, `performSearch`, every question per term |
 | [core/get-account.ts](core/get-account.ts) | `credits`, `planCredits`, `payAsYouGoCredits` and `meta.rateLimit` |
 | [core/perform-search.ts](core/perform-search.ts) | One term, with every search input set |
+| [core/search-options.ts](core/search-options.ts) | A search with a language, a region and a depth |
 | [core/start-and-wait.ts](core/start-and-wait.ts) | `startSearch`, then `waitForSearch` with `waitTimeout` |
 | [core/get-search.ts](core/get-search.ts) | `getSearch`, then `resultsDepthFirst()` to print every question |
 | [core/delete-search.ts](core/delete-search.ts) | `deleteSearch` |
 | [core/list-searches.ts](core/list-searches.ts) | One page, paced by `meta.rateLimit` |
 | [core/iterate-searches.ts](core/iterate-searches.ts) | The whole history, resuming after a `RateLimitError` on page N |
 | [core/verify-webhook.ts](core/verify-webhook.ts) | Raw bytes and headers, no framework |
-| [core/idempotency-key.ts](core/idempotency-key.ts) | `newIdempotencyKey()`, stored before the call |
+| [core/sign-webhook.ts](core/sign-webhook.ts) | A sample webhook body signed for a test of your handler |
+| [core/idempotency-key.ts](core/idempotency-key.ts) | `newIdempotencyKey()`, created once and passed each time the job runs |
 | [core/custom-http-client.ts](core/custom-http-client.ts) | An injected `fetch`, with redirects still off |
+| [core/configuration.ts](core/configuration.ts) | `fromEnv()` with client options |
 
 ## Error handling
 
 | Example | Shows |
 |---|---|
 | [core/handle-errors.ts](core/handle-errors.ts) | One branch per error class, `requestId`, `rayId` and `retryable` |
+| [core/catch-errors.ts](core/catch-errors.ts) | The few branches most code needs, ending with the base class |
 | [core/safe-resend.ts](core/safe-resend.ts) | `SearchOutcomeUnknownError`, resent with `error.idempotencyKey` before `retryBefore` |
 | [core/retry-loop.ts](core/retry-loop.ts) | Your own retry loop, with the key created outside it |
 | [core/rate-limits.ts](core/rate-limits.ts) | `maxRetryWait`, `RateLimitError.retryAfter` and pacing from `meta.rateLimit` |
