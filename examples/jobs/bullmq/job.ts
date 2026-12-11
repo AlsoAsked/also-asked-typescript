@@ -11,7 +11,7 @@ interface SearchJob {
 
 /** Runs a stored search; a redelivered job passes the same key, so the search is replayed, not repeated. */
 async function runSearch(job: SearchJob): Promise<string> {
-  const client = AlsoAskedClient.fromEnv({ maxRetries: 0 });
+  const client = AlsoAskedClient.fromEnv();
   const search = await client.performSearch(job.terms, { idempotencyKey: job.idempotencyKey });
   return `${search.id}: ${search.status}`;
 }

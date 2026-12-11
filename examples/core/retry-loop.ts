@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { AlsoAskedClient, APIError, SearchOutcomeUnknownError } from 'alsoasked';
 
 const terms = ['When to plant out broad beans?'];
+// The loop below does the retrying, so the client's own retries are off.
 const client = AlsoAskedClient.fromEnv({ maxRetries: 0 });
 const idempotencyKey = client.newIdempotencyKey();
 

@@ -1,10 +1,10 @@
-// About 1,000 terms in batches: start each batch, then wait for it, and stop at the first rate limit.
+// About 1,000 terms in batches: start each batch, then wait for it, and stop at a rate limit longer than the SDK waits out.
 // snippet:start bulk_search op.startSearch helper.waitForSearch
 import { AlsoAskedClient, RateLimitError } from 'alsoasked';
 
 const terms = Array.from({ length: 1000 }, (_, number) => `how to grow broad beans ${number}`);
 const batchSize = 100;
-const client = AlsoAskedClient.fromEnv({ maxRetryWait: 0 });
+const client = AlsoAskedClient.fromEnv();
 
 for (let start = 0; start < terms.length; start += batchSize) {
   const batch = terms.slice(start, start + batchSize);
