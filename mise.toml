@@ -122,8 +122,8 @@ description = "Type-check the packed tarball on TypeScript 5.0 to 7.0 under node
 run = ["$YARN build", "$YARN pack:tarball", "$YARN consumer"]
 
 [tasks.check]
-description = "Run every check CI runs on a push: yarn check, the packaging tests, the consumer type-checks, the names check, the examples, the conformance scenarios and the coverage floor"
-depends = ["lint-shared"]
+description = "Run every check CI runs on a push: the docs check, yarn check, the packaging tests, the consumer type-checks, the names check, the examples, the conformance scenarios and the coverage floor"
+depends = ["lint-shared", "docs:check"]
 # The names check runs last of the Yarn steps because it reads the build that `yarn check` makes.
 run = [
   "$YARN check",
@@ -137,6 +137,10 @@ run = [
   "ALSOASKED_PASSES=in-process,socket ALSOASKED_SOCKET_PASS=1 mise run conformance",
   "mise run coverage",
 ]
+
+[tasks."docs:check"]
+description = "List the developer docs blocks the next docs sync changes, and fail on a docs marker whose region is gone"
+run = '''tmp=$(mktemp -d) && git clone --quiet --depth 1 https://github.com/AlsoAsked/also-asked-api-specification.git "$tmp/spec" && python3 conformance/tools/snippets.py docs-check --language typescript --pages "$tmp/spec/docs"; status=$?; rm -rf "$tmp"; exit $status'''
 
 [tasks.sync-shared]
 description = "Copy the shared blocks of mise.toml, .editorconfig and .gitattributes into this repo"
