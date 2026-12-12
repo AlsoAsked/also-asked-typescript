@@ -223,7 +223,7 @@ export class RequestErrors {
       bodyExcerpt: bodyType === null ? bodyExcerpt(reply.body) : undefined,
       retryable: classified.retryable,
       retryAfter: retryAfter ?? undefined,
-      ...metaFields(meta),
+      ...metaFields(meta, identity.requestIds),
       searchId: exchange.searchId ?? undefined,
     });
     if (error instanceof MethodNotAllowedError) {
@@ -307,6 +307,7 @@ export class RequestErrors {
       return this.errorFor(reply, exchange);
     }
     return makeError(APITimeoutError, deadlineMessage(exchange.identity()), {
+      ...metaFields(null, exchange.requestIds),
       requestIds: exchange.requestIds,
       rayIds: exchange.rayIds,
       attempts: exchange.attemptNumber,
@@ -334,7 +335,7 @@ export class RequestErrors {
         attempts: exchange.attemptNumber,
         idempotencyKey: spec.idempotencyKey ?? undefined,
         searchId: exchange.searchId ?? undefined,
-        ...metaFields(meta),
+        ...metaFields(meta, exchange.requestIds),
       },
       sent.error,
     );

@@ -44,6 +44,19 @@ describe('responses', () => {
     expect(requests).toHaveLength(2);
   });
 
+  it('gives an error without a response of its own the last request ID the call saw', async () => {
+    const { client } = scripted(
+      [
+        { status: 500, body: { status: 'internal_server' }, headers: { 'x-request-id': 'req_1' } },
+        { fault: 'reset' },
+      ],
+      { maxRetries: 1 },
+    );
+    const error = await client.getAccount().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(APIConnectionError);
+    expect(error).toMatchObject({ requestId: 'req_1', requestIds: ['req_1'] });
+  });
+
   it('treats a complete compressed body that is not JSON as an unexpected response', async () => {
     for (const body of ['<html>maintenance</html>', '"ok"', '42']) {
       const { client, requests } = scripted([{ body, headers: GZIP }]);

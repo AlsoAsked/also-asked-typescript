@@ -29,15 +29,21 @@ import {
   waitTimeoutMessage,
 } from './messages.ts';
 
-/** The metadata fields every error carries. */
-export function metaFields(meta: ResponseMeta | null): {
+/**
+ * The metadata fields every error carries. The request ID is the response's, or else the last one the call saw, so a
+ * timeout after an answered attempt still carries one.
+ */
+export function metaFields(
+  meta: ResponseMeta | null,
+  requestIds: readonly string[] = [],
+): {
   readonly requestId: string | undefined;
   readonly rayId: string | undefined;
   readonly credits: number | undefined;
   readonly rateLimit: RateLimit | undefined;
 } {
   return {
-    requestId: meta?.requestId,
+    requestId: meta?.requestId ?? requestIds.at(-1),
     rayId: meta?.rayId,
     credits: meta?.credits,
     rateLimit: meta?.rateLimit,
@@ -72,7 +78,7 @@ export function outcomeUnknownError(
       attempts: input.attempts,
       requestIds: input.identity.requestIds,
       rayIds: input.identity.rayIds,
-      ...metaFields(input.meta),
+      ...metaFields(input.meta, input.identity.requestIds),
       retryAfter: input.retryAfter ?? undefined,
       searchId: state.searchId ?? undefined,
     },
@@ -95,7 +101,7 @@ export function waitTimeoutError(
     searchId,
     lastSearch: input.lastSearch ?? undefined,
     idempotencyKey: input.key ?? undefined,
-    ...metaFields(input.meta),
+    ...metaFields(input.meta, input.identity?.requestIds),
     retryAfter: input.retryAfter ?? undefined,
   });
 }
@@ -116,7 +122,7 @@ export function deletedError(
     {
       searchId,
       idempotencyKey: input.key ?? undefined,
-      ...metaFields(input.meta),
+      ...metaFields(input.meta, input.identity.requestIds),
     },
   );
 }
@@ -150,7 +156,7 @@ export function unexpectedResponseError(
       contentType: input.contentType ?? undefined,
       bodyExcerpt: input.excerpt,
       location: input.location ?? undefined,
-      ...metaFields(input.meta),
+      ...metaFields(input.meta, input.identity.requestIds),
       retryAfter: input.retryAfter ?? undefined,
       searchId: input.searchId ?? undefined,
     },
