@@ -6,6 +6,21 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ## [Unreleased]
 
+### Changed
+
+- The conformance submodule moves to contract-v1.1.20, whose snippet tooling also fills and records the developer
+  docs' shared tables of SDKs and methods. Nothing in this SDK changes.
+- The conformance submodule moves to contract-v1.1.19. The new `docs:check` task (in `mise run check`, and a CI
+  step after the lint) clones the spec repo and lists the developer docs blocks the next docs sync changes; it fails
+  only on a docs marker whose example region is gone.
+- Every example that turns retries off says why, because readers and the developer docs copy examples as the
+  recommended setup: `iterate-searches` says to keep the default in production, `retry-loop` that its loop does the
+  retrying, and `configuration` (and so the README) what `maxRetries: 0` does. `bulk-search` and the BullMQ
+  `queue_job` no longer turn them off: their mock sessions never needed it, and a bulk or queued job should let the
+  SDK retry.
+
+## [1.0.0] - 2026-12-11
+
 ### Added
 
 - The README and `llms.txt` say a webhook body can be hundreds of megabytes and that Express answers a body over the
@@ -62,16 +77,6 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ### Changed
 
-- The conformance submodule moves to contract-v1.1.20, whose snippet tooling also fills and records the developer
-  docs' shared tables of SDKs and methods. Nothing in this SDK changes.
-- The conformance submodule moves to contract-v1.1.19. The new `docs:check` task (in `mise run check`, and a CI
-  step after the lint) clones the spec repo and lists the developer docs blocks the next docs sync changes; it fails
-  only on a docs marker whose example region is gone.
-- Every example that turns retries off says why, because readers and the developer docs copy examples as the
-  recommended setup: `iterate-searches` says to keep the default in production, `retry-loop` that its loop does the
-  retrying, and `configuration` (and so the README) what `maxRetries: 0` does. `bulk-search` and the BullMQ
-  `queue_job` no longer turn them off: their mock sessions never needed it, and a bulk or queued job should let the
-  SDK retry.
 - The README follows the new template of the conformance contract (v1.1.18): eleven short sections
   led by tasks, about 60 % of the length. The network and timeout notes, the blocking times, the large-body figures, the
   webhook delivery facts, the framework table and the retry, rate-limit, serverless and queue-job recipes leave it for
