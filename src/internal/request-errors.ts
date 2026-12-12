@@ -181,6 +181,28 @@ export class RequestErrors {
   }
 
   /**
+   * Returns the metadata and Retry-After an error carries: those of the response it ended on, or for an error
+   * without one, those of the request's last response, whose Retry-After counts from when it arrived.
+   *
+   * @param exchange - The request.
+   * @param reply - The response the error ended on, or null when none arrived.
+   * @param key - The idempotency key the request sent.
+   */
+  #answer(
+    exchange: Exchange,
+    reply: Reply | null,
+    key: string | null,
+  ): { readonly meta: ResponseMeta | null; readonly retryAfter: number | null } {
+    if (reply !== null) {
+      return { meta: metaOf(reply, key), retryAfter: this.retryAfter(reply) };
+    }
+    const last = exchange.lastReply;
+    return last === null
+      ? { meta: null, retryAfter: null }
+      : { meta: metaOf(last, key), retryAfter: parseRetryAfter(last, last.arrivedAt) };
+  }
+
+  /**
    * Builds the contract's error for a response that isn't a success.
    *
    * @param reply - The response.
@@ -286,16 +308,16 @@ export class RequestErrors {
     const { spec } = exchange;
     const state = exchange.searchState;
     const knownId = exchange.searchId;
+    const { meta, retryAfter } = this.#answer(exchange, reply, spec.idempotencyKey);
     if (knownId !== null) {
-      const meta = reply === null ? null : metaOf(reply, spec.idempotencyKey);
       return waitTimeoutError(knownId, {
         key: spec.idempotencyKey,
         lastSearch: state?.lastSearch ?? null,
         identity: exchange.attemptNumber > 0 ? exchange.identity() : (state?.lastIdentity ?? null),
-        // Before this request's first attempt the last response is the previous request's; after one, a request
-        // that got no response carries none.
+        // Before this request's first attempt the last response is the previous request's; after one, it is this
+        // request's last response, and a request that got none carries none.
         meta: exchange.attemptNumber > 0 ? meta : (state?.lastMeta ?? null),
-        retryAfter: reply === null ? null : this.retryAfter(reply),
+        retryAfter,
       });
     }
     // Only a POST whose outcome is unknown can end this way; once the search ID is known, a wait ends above.
@@ -307,7 +329,8 @@ export class RequestErrors {
       return this.errorFor(reply, exchange);
     }
     return makeError(APITimeoutError, deadlineMessage(exchange.identity()), {
-      ...metaFields(null, exchange.requestIds),
+      ...metaFields(meta, exchange.requestIds),
+      retryAfter: retryAfter ?? undefined,
       requestIds: exchange.requestIds,
       rayIds: exchange.rayIds,
       attempts: exchange.attemptNumber,
@@ -325,7 +348,8 @@ export class RequestErrors {
   connection(exchange: Exchange, sent: FailedSent): Error {
     const { spec } = exchange;
     const reply = sent.kind === 'partial' ? sent.reply : null;
-    const meta = reply === null ? null : metaOf(reply, spec.idempotencyKey);
+    // A partial response is the request's last, recorded with its arrival time.
+    const { meta, retryAfter } = this.#answer(exchange, null, spec.idempotencyKey);
     const failure = makeError(
       sent.timedOut ? APITimeoutError : APIConnectionError,
       connectionMessage(sent.timedOut, exchange.identity()),
@@ -336,6 +360,7 @@ export class RequestErrors {
         idempotencyKey: spec.idempotencyKey ?? undefined,
         searchId: exchange.searchId ?? undefined,
         ...metaFields(meta, exchange.requestIds),
+        retryAfter: retryAfter ?? undefined,
       },
       sent.error,
     );
@@ -348,7 +373,8 @@ export class RequestErrors {
    *
    * @param exchange - The POST.
    * @param pending - Its search state and key.
-   * @param reply - The last response, or null when none arrived.
+   * @param reply - The response the POST ended on, or null when its last attempt got none: then the request's last
+   * response gives the metadata.
    * @param cause - The error the POST ended with.
    * @param identity - The identity to report; the exchange's own by default.
    * @returns The error to throw.
@@ -360,11 +386,12 @@ export class RequestErrors {
     cause: unknown,
     identity: RequestIdentity = exchange.identity(),
   ): SearchOutcomeUnknownError {
+    const { meta, retryAfter } = this.#answer(exchange, reply, pending.key);
     return outcomeUnknownError(pending, {
       attempts: exchange.attemptNumber,
       identity,
-      meta: reply === null ? null : metaOf(reply, pending.key),
-      retryAfter: reply === null ? null : this.retryAfter(reply),
+      meta,
+      retryAfter,
       cause,
     });
   }

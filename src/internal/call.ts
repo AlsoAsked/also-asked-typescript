@@ -252,6 +252,8 @@ export class Exchange {
   sawUncertainFailure = false;
   lastAttemptAt: number | null = null;
   lastResponseAt: number | null = null;
+  /** The request's last response, whole or not: an error without a response of its own takes its metadata. */
+  lastReply: Reply | null = null;
 
   constructor(spec: RequestSpec) {
     this.spec = spec;
@@ -296,8 +298,9 @@ export class Exchange {
     };
   }
 
-  /** Records a response's request and Ray IDs. */
+  /** Records a response: its request and Ray IDs, and the response itself as the request's last. */
   record(reply: Reply): void {
+    this.lastReply = reply;
     const requestId = reply.header('X-Request-Id');
     const rayId = reply.header('CF-Ray');
     if (requestId !== null && requestId !== '') {

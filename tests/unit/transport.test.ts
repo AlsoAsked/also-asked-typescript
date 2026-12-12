@@ -4,6 +4,8 @@ import {
   AlsoAskedClient,
   APIConnectionError,
   APITimeoutError,
+  SearchOutcomeUnknownError,
+  SearchWaitTimeoutError,
   UnexpectedResponseError,
 } from '../../src/index.ts';
 import { Exchange, requestSpec } from '../../src/internal/call.ts';
@@ -11,6 +13,17 @@ import { Reply } from '../../src/internal/reply.ts';
 import { RequestErrors } from '../../src/internal/request-errors.ts';
 import { decodeOrUnexpected } from '../../src/internal/search-flow.ts';
 import { ACCOUNT, GZIP, listen, scripted } from './support.ts';
+
+/** The headers of an answered attempt: every ID and limit, and a Retry-After. */
+const ANSWERED = {
+  'x-request-id': 'req_1',
+  'cf-ray': 'ray-1',
+  'x-alsoasked-credits': '995',
+  'x-ratelimit-limit': '200',
+  'x-ratelimit-remaining': '199',
+  'x-ratelimit-reset': '1796126700',
+  'retry-after': '2',
+};
 
 describe('responses', () => {
   it('reads the Ray ID of a Cloudflare JSON body when no header has one', async () => {
@@ -55,6 +68,66 @@ describe('responses', () => {
     const error = await client.getAccount().catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(APIConnectionError);
     expect(error).toMatchObject({ requestId: 'req_1', requestIds: ['req_1'] });
+  });
+
+  it("gives an error without a response of its own the metadata of the request's last response", async () => {
+    const { client } = scripted(
+      [{ status: 500, body: { status: 'internal_server' }, headers: ANSWERED }, { fault: 'reset' }],
+      { maxRetries: 1 },
+    );
+    const error = await client.getAccount().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(APIConnectionError);
+    expect(error).toMatchObject({
+      requestId: 'req_1',
+      rayId: 'ray-1',
+      credits: 995,
+      rateLimit: { limit: 200, remaining: 199 },
+      retryAfter: 2000,
+    });
+  });
+
+  it('takes that metadata from the last response alone, never field by field from earlier ones', async () => {
+    const { client } = scripted(
+      [
+        { status: 500, body: { status: 'internal_server' }, headers: ANSWERED },
+        { status: 500, body: { status: 'internal_server' }, headers: { 'x-request-id': 'req_2' } },
+        { fault: 'reset' },
+      ],
+      { maxRetries: 2 },
+    );
+    const error = (await client
+      .getAccount()
+      .catch((caught: unknown) => caught)) as APIConnectionError;
+    expect(error).toBeInstanceOf(APIConnectionError);
+    expect(error.requestId).toBe('req_2');
+    expect([error.rayId, error.credits, error.rateLimit, error.retryAfter]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('gives an unknown outcome without a response the metadata of the last response', async () => {
+    const { client } = scripted(
+      [{ status: 500, body: { status: 'internal_server' }, headers: ANSWERED }, { fault: 'reset' }],
+      { maxRetries: 1 },
+    );
+    const error = await client.startSearch('x').catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchOutcomeUnknownError);
+    expect(error).toMatchObject({ requestId: 'req_1', rayId: 'ray-1', credits: 995 });
+  });
+
+  it("gives a wait timeout after an answered poll attempt that poll's metadata", async () => {
+    const { client } = scripted([
+      { status: 500, body: { status: 'internal_server' }, headers: ANSWERED },
+      { fault: 'reset', delay: 9000 },
+    ]);
+    const error = await client
+      .waitForSearch('s1', { waitTimeout: 10_000 })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchWaitTimeoutError);
+    expect(error).toMatchObject({ requestId: 'req_1', rayId: 'ray-1', credits: 995 });
   });
 
   it('treats a complete compressed body that is not JSON as an unexpected response', async () => {
