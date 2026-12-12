@@ -6,8 +6,15 @@ Anything a user of the SDK needs to know about goes in [CHANGELOG.md](CHANGELOG.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-12
+
 ### Changed
 
+- `metaFields()` takes the call's request IDs and falls back to the last one when the response that raised the error
+  has none, or there is no response, as CONTRACT.md defines `requestId` ("the last value in `requestIds`"). Every
+  caller passes them, and the deadline `APITimeoutError` uses it too. A unit test in `transport.test.ts` covers a `500`
+  then a reset; it failed before the fix. No conformance scenario asserts it, and the PHP SDK 2.0.0 had the same gap
+  (fixed in 2.0.1).
 - The conformance submodule moves to contract-v1.1.23, whose snippet tooling also fills and records the tables of
   this SDK's page in the developer docs, with the runtime's `fetch` as the `httpClient` default. Its scenarios gate
   some cases on runtime conditions that this runner doesn't know, so it runs them as before. Nothing in this SDK
