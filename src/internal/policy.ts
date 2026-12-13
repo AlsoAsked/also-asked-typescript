@@ -44,7 +44,8 @@ export type Action =
   | { readonly kind: 'raise' }
   | {
       readonly kind: 'retry';
-      readonly delay: number;
+      /** The sleep in milliseconds; calling it draws the jitter, so call it only for a retry that is slept. */
+      delay(): number;
       readonly ambiguous: boolean;
       readonly conflict: boolean;
       readonly rateLimited: boolean;
@@ -94,7 +95,7 @@ export function classify(input: Classification, draw: () => number): Action {
       Math.max(input.retryAfter ?? 0, CONFLICT_MINIMUM_WAIT) * 2 ** (input.conflictAttempt - 1);
     return {
       kind: 'retry',
-      delay: Math.min(raw, CONFLICT_INTERVAL_CAP) + draw() * RETRY_AFTER_JITTER,
+      delay: () => Math.min(raw, CONFLICT_INTERVAL_CAP) + draw() * RETRY_AFTER_JITTER,
       ambiguous: true,
       conflict: true,
       rateLimited: false,
@@ -104,16 +105,17 @@ export function classify(input: Classification, draw: () => number): Action {
     if (!input.poll && input.retryAfter !== null && input.retryAfter > input.maxRetryWait) {
       return { kind: 'raise' };
     }
-    const delay =
-      input.retryAfter === null
+    const { retryAfter } = input;
+    const delay = () =>
+      retryAfter === null
         ? backoff(input.retryNumber, draw())
-        : input.retryAfter + draw() * RETRY_AFTER_JITTER;
+        : retryAfter + draw() * RETRY_AFTER_JITTER;
     return { kind: 'retry', delay, ambiguous: false, conflict: false, rateLimited: true };
   }
   if (isRetryableServerStatus(status)) {
     return {
       kind: 'retry',
-      delay: backoff(input.retryNumber, draw()),
+      delay: () => backoff(input.retryNumber, draw()),
       ambiguous: input.isPost && input.typedStatus !== 'internal_server',
       conflict: false,
       rateLimited: false,

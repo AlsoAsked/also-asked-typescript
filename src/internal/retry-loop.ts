@@ -134,7 +134,7 @@ export class RetryLoop {
     if (action.conflict) {
       bounds.push(search?.conflictBound ?? null);
     }
-    const { sleep, cut } = boundedDelay(action.delay, bounds);
+    const { sleep, cut } = boundedDelay(action.delay(), bounds);
     await this.#seams.sleep(sleep, spec.signal);
     if (cut) {
       if (action.conflict) {

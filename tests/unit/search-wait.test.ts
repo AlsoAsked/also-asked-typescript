@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  APIError,
   APITimeoutError,
   InvalidArgumentError,
   NotFoundError,
@@ -88,6 +89,22 @@ describe('limits on time', () => {
       RateLimitError,
     );
     expect(requests).toHaveLength(1);
+  });
+
+  it('draws no jitter for an attempt that ends the call', async () => {
+    let draws = 0;
+    const { client } = scripted(
+      [{ status: 503, body: { status: 'service_unavailable', message: 'down' } }],
+      { maxRetries: 0 },
+      () => ({
+        random: () => {
+          draws += 1;
+          return 0;
+        },
+      }),
+    );
+    await expect(client.getAccount()).rejects.toBeInstanceOf(APIError);
+    expect(draws).toBe(0);
   });
 });
 
