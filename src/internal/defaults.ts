@@ -1,3 +1,6 @@
+import type { ClientConfig } from './config.ts';
+import type { Seams } from './seams.ts';
+
 export const LIVE_BASE_URL = 'https://alsoaskedapi.com/v1.1';
 export const SANDBOX_BASE_URL = 'https://sandbox.alsoaskedapi.com/v1.1';
 
@@ -30,19 +33,25 @@ export const ITERATE_SEARCHES_COUNT = 100;
 export const RETRY_AFTER_JITTER = 1000;
 
 /**
- * The defaults the conformance construction check compares with `defaults.json`, in seconds.
- * Internal: only tests import it, and the package entry points don't export it.
+ * The resolved options and limits of a constructed client, which the conformance construction check compares with
+ * `defaults.json`, in seconds: the options from the client's own configuration and seams, and the limits the client
+ * has no option for. Internal: only tests import it, and the package entry points don't export it.
  *
- * @returns The defaults keyed by their contract names.
+ * @param config - The configuration the client resolved.
+ * @param seams - The seams the client holds.
+ * @returns The values keyed by their contract names.
  */
-export function defaultsDump(): Record<string, unknown> {
+export function defaultsDump(
+  config: Pick<ClientConfig, 'requestTimeout' | 'maxRetries' | 'maxRetryWait'>,
+  seams: Pick<Seams, 'bodyInactivityLimit'>,
+): Record<string, unknown> {
   return {
     requestTimeout: {
-      synchronousPerformSearchPost: REQUEST_TIMEOUT_SYNC_POST / 1000,
-      other: REQUEST_TIMEOUT_OTHER / 1000,
+      synchronousPerformSearchPost: (config.requestTimeout ?? REQUEST_TIMEOUT_SYNC_POST) / 1000,
+      other: (config.requestTimeout ?? REQUEST_TIMEOUT_OTHER) / 1000,
     },
-    maxRetries: MAX_RETRIES,
-    maxRetryWait: MAX_RETRY_WAIT / 1000,
+    maxRetries: config.maxRetries,
+    maxRetryWait: config.maxRetryWait / 1000,
     waitTimeout: WAIT_TIMEOUT / 1000,
     backoffBase: BACKOFF_BASE / 1000,
     backoffCap: BACKOFF_CAP / 1000,
@@ -50,7 +59,7 @@ export function defaultsDump(): Record<string, unknown> {
     conflictMinimumWait: CONFLICT_MINIMUM_WAIT / 1000,
     conflictIntervalCap: CONFLICT_INTERVAL_CAP / 1000,
     startSearchConflictBudget: START_SEARCH_CONFLICT_BUDGET / 1000,
-    bodyInactivityLimit: BODY_INACTIVITY_LIMIT / 1000,
+    bodyInactivityLimit: seams.bodyInactivityLimit / 1000,
     serverSynchronousWait: SERVER_SYNCHRONOUS_WAIT / 1000,
     asyncFirstMargin: ASYNC_FIRST_MARGIN / 1000,
     pollGaps: POLL_GAPS.map((gap) => gap / 1000),

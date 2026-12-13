@@ -1,12 +1,14 @@
 /** Runs one scenario in process (virtual time) or through the mock server, and returns its result entry. */
+import { createHash } from 'node:crypto';
 import { inspect } from 'node:util';
 import { AlsoAskedClient, withSeams } from '../../src/client.ts';
 import type { WebhookEvent } from '../../src/index.ts';
+import type { ClientConfig } from '../../src/internal/config.ts';
 import { defaultsDump } from '../../src/internal/defaults.ts';
 import { realSeams, type Seams } from '../../src/internal/seams.ts';
-import { signWebhookForTesting } from '../../src/testing.ts';
+import { sampleWebhookBody, signWebhookForTesting } from '../../src/testing.ts';
 import { verifyWebhookAt } from '../../src/webhooks.ts';
-import { leakedSecret, shownText } from './checks.ts';
+import { CAUSE_KEYS, causeKeyFailure, leakedSecret, observedError, shownText } from './checks.ts';
 import {
   apiKeyOf,
   DEFAULT_CLOCK_START,
@@ -34,6 +36,8 @@ export interface RunResult {
   reason?: string;
   /** The normalised trace of an in-process run that passed (CONTRACT.md, "Runners"). */
   trace?: Json;
+  /** The passes a runtime condition left out, each with its reason. */
+  notApplicable?: Record<string, string>;
 }
 
 const IN_PROCESS_PLACEHOLDERS: Record<string, string> = {
@@ -61,8 +65,24 @@ function sequence(values: readonly number[]): () => number {
   };
 }
 
+/** An IEEE value JSON can't hold, from its `$number` tag. */
+function taggedNumber(value: Json): number | undefined {
+  return (
+    {
+      NaN: Number.NaN,
+      Infinity: Number.POSITIVE_INFINITY,
+      '-Infinity': Number.NEGATIVE_INFINITY,
+    } as Record<string, number>
+  )[String(value.$number)];
+}
+
+/** A `{"seconds": n}` duration in milliseconds; `n` may be a `$number` tag, converted with the runner's arithmetic. */
 function seconds(value: Json): number {
-  return Number(value.seconds) * 1000;
+  const amount: Json = value.seconds;
+  if (typeof amount === 'object' && amount !== null && '$number' in amount) {
+    return (taggedNumber(amount) ?? Number.NaN) * 1000;
+  }
+  return Number(amount) * 1000;
 }
 
 function resolveArg(value: Json, steps: Readonly<Record<string, Json>>): Json {
@@ -82,11 +102,7 @@ function resolveArg(value: Json, steps: Readonly<Record<string, Json>>): Json {
       return current;
     }
     if ('$number' in value) {
-      return {
-        NaN: Number.NaN,
-        Infinity: Number.POSITIVE_INFINITY,
-        '-Infinity': Number.NEGATIVE_INFINITY,
-      }[String(value.$number)];
+      return taggedNumber(value);
     }
     if ('seconds' in value) {
       return seconds(value);
@@ -263,6 +279,11 @@ async function callOne(
     }
     case 'helper.newIdempotencyKey':
       return client.newIdempotencyKey();
+    case 'helper.sampleWebhookBody':
+      return { sha256: createHash('sha256').update(sampleWebhookBody()).digest('hex') };
+    case 'method.close':
+      client.close();
+      return null;
     case 'helper.verifyWebhook':
     case 'helper.verifyWebhook.request': {
       const vector = loadVector(String(args['vector']));
@@ -362,6 +383,15 @@ function repeatedSentences(message: string): string[] {
     .map((sentence) => `message repeats ${JSON.stringify(sentence)}`);
 }
 
+/**
+ * A scenario's `pattern`, with search semantics. A leading `(?i)`, RE2's flag group, which ECMAScript has no syntax
+ * for, becomes the `i` flag; CONTRACT.md ("Scenario sources") asks for the syntax the two share, and
+ * `options/wait-timeout-refused` and `options/wait-timeout-non-finite` use it all the same.
+ */
+function scenarioPattern(pattern: string): RegExp {
+  return pattern.startsWith('(?i)') ? new RegExp(pattern.slice(4), 'iu') : new RegExp(pattern, 'u');
+}
+
 /** Checks the error a step must have raised: its class, fields, message and that no secret leaked into it. */
 function checkError(
   stepId: string,
@@ -388,6 +418,7 @@ function checkError(
     'secretsAbsent',
     'bodyExcerptLength',
     'argument',
+    ...CAUSE_KEYS,
   ]);
   for (const [key, value] of Object.entries(want as Record<string, Json>)) {
     if (!(skip.has(key) || match(dump[key], value))) {
@@ -405,7 +436,7 @@ function checkError(
     const ok =
       typeof wanted === 'string'
         ? dump.argument === fill(wanted, values)
-        : new RegExp(wanted.pattern as string, 'u').test(String(dump.argument));
+        : scenarioPattern(String(wanted.pattern)).test(String(dump.argument));
     if (!ok) {
       failures.push(`${stepId}: argument ${dump.argument} != ${JSON.stringify(wanted)}`);
     }
@@ -415,6 +446,13 @@ function checkError(
       failures.push(
         `${stepId}: field ${name} ${JSON.stringify(dump[name])} != ${JSON.stringify(value)}`,
       );
+    }
+  }
+  const observed = observedError(actual, dump.searchInputs);
+  for (const key of CAUSE_KEYS.filter((name) => name in want)) {
+    const problem = causeKeyFailure(key, want[key], observed);
+    if (problem !== null) {
+      failures.push(`${stepId}: ${key}: ${problem}`);
     }
   }
   for (const name of (want.present ?? []) as string[]) {
@@ -705,11 +743,11 @@ function constructFailures(
   const failures: string[] = [];
   const secret = apiKeyOf(scenario);
   let client: AlsoAskedClient | undefined;
-  let baseUrl: string | undefined;
+  let resolved: ClientConfig | undefined;
   const observing: Seams = {
     ...seams,
     observeConfig: (config) => {
-      baseUrl = config.baseUrl;
+      resolved = config;
     },
   };
   try {
@@ -724,10 +762,11 @@ function constructFailures(
   if ('error' in expected) {
     return ['c1: construction succeeded'];
   }
+  // The defaults are the constructed client's own resolved options, read through its configuration seam.
   const value = {
     environment: client.environment,
-    baseUrl,
-    defaults: defaultsDump(),
+    baseUrl: resolved?.baseUrl,
+    defaults: resolved === undefined ? null : defaultsDump(resolved, observing),
   };
   failures.push(...missing(value, expected.value, 'c1'));
   if (expected.secretsAbsent === true && leakedSecret(secretForms(client), [secret]) !== null) {
@@ -760,7 +799,6 @@ interface Setup {
 /** What the steps produced: each step's value or error, and the time they took. */
 interface Played {
   readonly steps: Record<string, unknown>;
-  readonly cancels: readonly Json[];
   readonly cancelControllers: ReadonlyMap<string, AbortController>;
   /** The virtual seconds the steps took. */
   readonly elapsed: number;
@@ -889,7 +927,6 @@ async function playSteps(setup: Setup, client: AlsoAskedClient): Promise<Played>
   }
   return {
     steps,
-    cancels,
     cancelControllers,
     elapsed: (clock.mono - startMono) / 1000,
     startMono,
@@ -965,12 +1002,13 @@ function checkPlayed(setup: Setup, played: Played): string[] {
   return failures;
 }
 
-/** Checks the in-process fetch: every scripted exchange was used, and each request matched its expectations. */
-function checkFake(fake: InProcessFetch, cancels: readonly Json[]): string[] {
+/**
+ * Checks the in-process fetch: every scripted exchange was used, and each request matched its expectations. A
+ * cancelled step excuses neither an unconsumed exchange nor an unexpected request (CONTRACT.md, "Runners").
+ */
+function checkFake(fake: InProcessFetch): string[] {
   const failures: string[] = [];
-  // A cancelled call leaves the exchanges of its unsent attempts unconsumed, so only a scenario without a
-  // cancel must use every one; the requests that were sent are checked either way.
-  if (fake.remaining > 0 && cancels.length === 0) {
+  if (fake.remaining > 0) {
     failures.push(`unconsumed exchanges: ${fake.remaining}`);
   }
   for (const exchange of fake.exchanges) {
@@ -980,18 +1018,16 @@ function checkFake(fake: InProcessFetch, cancels: readonly Json[]): string[] {
   return failures;
 }
 
-/** Asks the mock server for its verdict on the session: the wire-level checks it ran itself. */
-async function checkServer(
-  server: MockServer,
-  sessionId: string,
-  cancels: readonly Json[],
-): Promise<string[]> {
+/**
+ * Asks the mock server for its verdict on the session: the wire-level checks it ran itself. A cancelled step
+ * excuses no unconsumed reply.
+ */
+async function checkServer(server: MockServer, sessionId: string): Promise<string[]> {
   const verdict: Json = await server.verdict(sessionId);
   const failures: string[] = ((verdict.failures ?? []) as string[]).map((text) =>
     text.replace(/^exchange \S+: /u, ''),
   );
-  const allCancelsAtZero = cancels.length > 0 && cancels.every((event) => Number(event.at) <= 0);
-  if ((verdict.unconsumed as string[]).length > 0 && !allCancelsAtZero) {
+  if ((verdict.unconsumed as string[]).length > 0) {
     failures.push(`unconsumed ${JSON.stringify(verdict.unconsumed)}`);
   }
   const unchecked = ((verdict.unchecked ?? []) as string[]).filter(
@@ -1043,9 +1079,9 @@ export async function runScenario(
     ...constructProblems,
     ...setup.keySeam.failures(),
     ...checkPlayed(setup, played),
-    ...(fake === undefined ? [] : checkFake(fake, played.cancels)),
+    ...(fake === undefined ? [] : checkFake(fake)),
     ...(setup.sessionId !== undefined && options.server !== undefined
-      ? await checkServer(options.server, setup.sessionId, played.cancels)
+      ? await checkServer(options.server, setup.sessionId)
       : []),
   ];
   client.close();

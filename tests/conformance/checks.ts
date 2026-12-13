@@ -110,6 +110,35 @@ function compare(
   }
 }
 
+/** The error expectation keys about its cause and its serialised form, which the checker vectors prove. */
+export const CAUSE_KEYS: readonly string[] = [
+  'hasCause',
+  'serialisedKeeps',
+  'serialisedDrops',
+  'searchInputsOmit',
+];
+
+/**
+ * What the cause and serialisation keys read from an error, in the checker vectors' shape: its `cause`, its
+ * TypeScript round trip (`JSON.parse(JSON.stringify(error))`) with the null fields left out, and its normalised
+ * `searchInputs`.
+ */
+export function observedError(error: Error, searchInputs: Json): Json {
+  const roundTrip = JSON.parse(JSON.stringify(error)) as Record<string, unknown>;
+  return {
+    cause: error.cause ?? null,
+    serialised: Object.fromEntries(
+      Object.entries(roundTrip).filter(([, value]) => value !== null && value !== undefined),
+    ),
+    searchInputs: searchInputs ?? {},
+  };
+}
+
+/** Returns why an error fails one of its cause and serialisation keys, or null when it matches. */
+export function causeKeyFailure(key: string, wanted: Json, observed: Json): string | null {
+  return compare(key, wanted, observed, []);
+}
+
 /** Returns why a checker vector's observed value fails its expectation, or null when it matches. */
 export function vectorFailure(vector: Json): string | null {
   for (const [key, wanted] of Object.entries(vector.expect as Record<string, Json>)) {

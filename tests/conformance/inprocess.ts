@@ -107,6 +107,29 @@ function httpDate(epochMs: number): string {
   return new Date(epochMs).toUTCString();
 }
 
+/** How many times each header name occurs in the request as the SDK built it, case-insensitively. */
+function headerCounts(init: RequestInit | undefined): Map<string, number> {
+  const counts = new Map<string, number>();
+  const add = (name: string): void => {
+    counts.set(name.toLowerCase(), (counts.get(name.toLowerCase()) ?? 0) + 1);
+  };
+  const raw = init?.headers;
+  if (raw instanceof Headers) {
+    raw.forEach((_value, name) => {
+      add(name);
+    });
+  } else if (Array.isArray(raw)) {
+    for (const [name] of raw as [string, string][]) {
+      add(name);
+    }
+  } else if (raw !== undefined) {
+    for (const name of Object.keys(raw)) {
+      add(name);
+    }
+  }
+  return counts;
+}
+
 function lowerHeaders(init: RequestInit | undefined): Map<string, string> {
   const out = new Map<string, string>();
   new Headers(init?.headers).forEach((value, name) => {
@@ -267,9 +290,14 @@ export class InProcessFetch {
     if (path !== expected.path) {
       problems.push(`path ${path} != ${expected.path}`);
     }
-    const query = Object.fromEntries(url.searchParams.entries());
-    if (JSON.stringify(sortKeys(query)) !== JSON.stringify(sortKeys(expected.query ?? {}))) {
-      problems.push(`query ${JSON.stringify(query)} != ${JSON.stringify(expected.query)}`);
+    // The exact query on every method: an absent expectation is an empty one, and a repeated name never matches.
+    const entries = [...url.searchParams.entries()];
+    const query = Object.fromEntries(entries);
+    if (
+      entries.length !== Object.keys(query).length ||
+      JSON.stringify(sortKeys(query)) !== JSON.stringify(sortKeys(expected.query ?? {}))
+    ) {
+      problems.push(`query ${url.search} != ${JSON.stringify(expected.query ?? {})}`);
     }
     const body = typeof init?.body === 'string' ? init.body : '';
     if (expected.body !== undefined && expected.body !== null) {
@@ -288,8 +316,14 @@ export class InProcessFetch {
       problems.push('unexpected body');
     }
     const required: Record<string, Json> = expected.headers?.required ?? {};
+    const counts = headerCounts(init);
     for (const [name, wanted] of Object.entries(required)) {
       const actual = headers.get(name.toLowerCase());
+      const sent = counts.get(name.toLowerCase()) ?? 0;
+      if (sent > 1) {
+        // A repeated required header fails whatever its first value is.
+        problems.push(`header ${name} was sent ${sent} times, expected exactly once`);
+      }
       problems.push(...this.#headerProblems(name, actual, wanted));
     }
     for (const name of (expected.headers?.forbidden ?? []) as string[]) {
@@ -298,8 +332,9 @@ export class InProcessFetch {
       }
     }
     for (const name of (expected.headers?.exactlyOnce ?? []) as string[]) {
-      if (!headers.has(name.toLowerCase())) {
-        problems.push(`header ${name} was sent 0 times, expected exactly once`);
+      const sent = counts.get(name.toLowerCase()) ?? 0;
+      if (sent !== 1) {
+        problems.push(`header ${name} was sent ${sent} times, expected exactly once`);
       }
     }
     const key = headers.get('idempotency-key');
@@ -412,8 +447,44 @@ export class InProcessFetch {
       });
       return new Response(stream, { status, headers: responseHeaders });
     }
+    const gap = Number(reply.bodyGap ?? 0) * 1000;
+    if (gap > 0 && body.length > 0) {
+      return new Response(this.#pausedBody(body, gap, signal), {
+        status,
+        headers: responseHeaders,
+      });
+    }
     const nullBody = status === 204 || status === 304 || body.length === 0;
     return new Response(nullBody ? null : body, { status, headers: responseHeaders });
+  }
+
+  /**
+   * A body that sends its first half, then pauses `gap` milliseconds on the virtual clock before the rest, as the
+   * mock server's `bodyGap` does; a cancel during the pause errors the stream with the signal's reason.
+   */
+  #pausedBody(body: Uint8Array, gap: number, signal: AbortSignal | undefined): ReadableStream {
+    const half = Math.floor(body.length / 2);
+    let sentFirst = false;
+    const clock = this.#clock;
+    return new ReadableStream<Uint8Array>(
+      {
+        pull(controller): void {
+          if (!sentFirst) {
+            sentFirst = true;
+            controller.enqueue(body.slice(0, half));
+            return;
+          }
+          clock.advance(gap, signal);
+          if (signal?.aborted === true) {
+            controller.error(signal.reason);
+            return;
+          }
+          controller.enqueue(body.slice(half));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
   }
 }
 

@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { version as nodeVersion, release } from 'node:process';
-import * as zlib from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { VERSION } from '../../src/version.ts';
 import { CONFORMANCE, LANGUAGE, manifest, ROOT, readJson, webhookVectorCases } from './corpus.ts';
@@ -9,7 +8,14 @@ import { MockServer } from './mock-server.ts';
 import { checkVector, type RunResult, runScenario } from './runner.ts';
 
 const passes = (process.env['ALSOASKED_PASSES'] ?? 'in-process,socket').split(',');
-const results: Record<string, RunResult | { status: string; reason?: string; pass: string[] }> = {};
+interface Reported {
+  status: string;
+  reason?: string;
+  pass: string[];
+  notApplicable?: Record<string, string>;
+}
+
+const results: Record<string, RunResult | Reported> = {};
 const server = new MockServer();
 const skips = new Map<string, string>(
   (readJson(`${ROOT}conformance-skips.json`) as { id: string; reason: string }[]).map((item) => [
@@ -18,36 +24,48 @@ const skips = new Map<string, string>(
   ]),
 );
 
-/**
- * Decides a scenario's `requires` for Node's `fetch`: a 407 never reaches the caller (the Fetch spec turns it into a
- * network error), a connection reset is never resent, and a zstd body needs zlib's decoder. A condition the runner
- * doesn't know is taken to hold.
- */
-function unmetRequirement(...requirements: (string | undefined)[]): string | undefined {
-  const known = requirements.filter((text): text is string => text !== undefined);
-  return known.find((text) => {
-    if (text.includes('delivers a 407')) {
-      return true;
-    }
-    if (text.includes('zstd')) {
-      return (
-        typeof (zlib as unknown as Record<string, unknown>)['zstdDecompressSync'] !== 'function'
-      );
-    }
-    return false;
-  });
+/** A runtime condition of the manifest: the passes it may leave out, and the languages that may claim it. */
+interface Condition {
+  readonly requires: string;
+  readonly passes: readonly string[];
+  readonly languages?: readonly string[];
 }
 
-const REASONS: readonly [string, string][] = [
+const conditions: readonly Condition[] = (manifest as unknown as { conditions: Condition[] })
+  .conditions;
+
+/**
+ * Why Node's `fetch` can't meet a condition, for the conditions this runner claims: a 407 never reaches the caller,
+ * because the Fetch spec turns it into a network error. Every other condition holds (a reset isn't resent, the raw
+ * `Retry-After` text arrives, a redirect isn't followed), and a condition the runner doesn't know is taken to hold.
+ */
+const UNMET: ReadonlyMap<string, string> = new Map([
   [
-    'delivers a 407',
+    'the HTTP stack delivers a 407 response',
     "the Fetch spec turns a 407 response into a network error, so Node's fetch never delivers one",
   ],
-];
+]);
 
-function notApplicableReason(requirement: string): string {
-  const reason = REASONS.find(([text]) => requirement.includes(text))?.[1];
-  return `${requirement}: ${reason ?? 'not available on this runtime'}`;
+/**
+ * The reason a pass is left out: a `requires` of the scenario or the case that this runner's stack doesn't meet and
+ * that may leave out this pass (the manifest's `conditions`). The in-process transport meets every condition.
+ */
+function unmetRequirement(
+  pass: string,
+  ...requirements: (string | undefined)[]
+): string | undefined {
+  for (const requirement of requirements) {
+    const condition = conditions.find((item) => item.requires === requirement);
+    const reason = requirement === undefined ? undefined : UNMET.get(requirement);
+    if (
+      reason &&
+      condition?.passes.includes(pass) &&
+      (condition.languages === undefined || condition.languages.includes(LANGUAGE))
+    ) {
+      return `${requirement}: ${reason}`;
+    }
+  }
+  return undefined;
 }
 
 function git(...args: string[]): string {
@@ -82,6 +100,20 @@ afterAll(() => {
   const output = process.env['ALSOASKED_RESULTS'] ?? `${ROOT}.cache/results.json`;
   mkdirSync(`${ROOT}.cache`, { recursive: true });
   const contract = contractTag();
+  // A result whose every pass was left out is wholly not-applicable, with the reason of the pass it needed.
+  for (const [key, result] of Object.entries(results)) {
+    if (
+      result.pass.length === 0 &&
+      'notApplicable' in result &&
+      result.notApplicable !== undefined
+    ) {
+      results[key] = {
+        status: 'not-applicable',
+        reason: Object.values(result.notApplicable).join('; '),
+        pass: [],
+      };
+    }
+  }
   writeFileSync(
     output,
     `${JSON.stringify(
@@ -99,12 +131,14 @@ afterAll(() => {
   );
 });
 
-function merge(key: string, outcome: RunResult): void {
+function merge(key: string, outcome: RunResult | Reported): void {
   const earlier = results[key];
   if (earlier === undefined) {
     results[key] = outcome;
     return;
   }
+  const notApplicable = { ...earlier.notApplicable, ...outcome.notApplicable };
+  const trace = 'trace' in earlier ? earlier.trace : undefined;
   results[key] = {
     status: earlier.status === 'failed' || outcome.status === 'failed' ? 'failed' : 'passed',
     pass: [...earlier.pass, ...outcome.pass],
@@ -113,7 +147,8 @@ function merge(key: string, outcome: RunResult): void {
       : outcome.reason === undefined
         ? {}
         : { reason: outcome.reason }),
-    ...(earlier.trace === undefined ? {} : { trace: earlier.trace }),
+    ...(Object.keys(notApplicable).length === 0 ? {} : { notApplicable }),
+    ...(trace === undefined ? {} : { trace }),
   };
 }
 
@@ -167,13 +202,10 @@ describe('scenarios', () => {
             results[key] = { status: 'skipped', reason: skipped, pass: [] };
             return;
           }
-          const unmet = unmetRequirement(entry.requires, caseEntry?.requires);
+          const unmet = unmetRequirement(pass, entry.requires, caseEntry?.requires);
           if (unmet !== undefined) {
-            results[key] = {
-              status: 'not-applicable',
-              reason: notApplicableReason(unmet),
-              pass: [],
-            };
+            // Only the passes a condition affects are left out; the result records the others as usual.
+            merge(key, { status: 'passed', pass: [], notApplicable: { [pass]: unmet } });
             return;
           }
           const outcome = await runScenario(entry.id, caseEntry?.name, {
