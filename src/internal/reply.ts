@@ -106,12 +106,21 @@ export function parseRetryAfter(reply: Reply, now: number): number | null {
   return Math.max(0, retryAt - (date ?? now));
 }
 
-function integerHeader(reply: Reply, name: string, pattern: RegExp): number | null {
+/** Reads a header that must be digits and no larger than `max`; anything else counts as missing. */
+function integerHeader(reply: Reply, name: string, max: number): number | null {
   const value = reply.header(name);
-  return value !== null && pattern.test(value) ? Number(value) : null;
+  if (value === null || !DIGITS.test(value)) {
+    return null;
+  }
+  const number = Number(value);
+  return number <= max ? number : null;
 }
 
-const INTEGER_HEADER = /^-?[0-9]+$/u;
+/** 2^53 - 1, the largest integer every language holds exactly. */
+const MAX_COUNT = Number.MAX_SAFE_INTEGER;
+
+/** 9999-12-31T23:59:59Z in seconds, the last date every language formats. */
+const MAX_RESET = 253_402_300_799;
 
 /**
  * Builds the response metadata from the headers; unlike the body's fields, a missing header is left out of the
@@ -129,10 +138,10 @@ export function responseMeta(
 ): ResponseMeta {
   const requestId = reply.header('X-Request-Id');
   const rayId = reply.header('CF-Ray');
-  const credits = integerHeader(reply, 'X-AlsoAsked-Credits', INTEGER_HEADER);
-  const limit = integerHeader(reply, 'X-RateLimit-Limit', DIGITS);
-  const remaining = integerHeader(reply, 'X-RateLimit-Remaining', DIGITS);
-  const reset = integerHeader(reply, 'X-RateLimit-Reset', DIGITS);
+  const credits = integerHeader(reply, 'X-AlsoAsked-Credits', MAX_COUNT);
+  const limit = integerHeader(reply, 'X-RateLimit-Limit', MAX_COUNT);
+  const remaining = integerHeader(reply, 'X-RateLimit-Remaining', MAX_COUNT);
+  const reset = integerHeader(reply, 'X-RateLimit-Reset', MAX_RESET);
   let rateLimit: RateLimit | null = null;
   if (limit !== null && remaining !== null && reset !== null) {
     rateLimit = { limit, remaining, resetAt: new Date(reset * 1000) };

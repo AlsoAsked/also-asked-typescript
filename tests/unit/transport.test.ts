@@ -64,6 +64,35 @@ describe('responses', () => {
     expect(requests).toHaveLength(1);
   });
 
+  it('treats rate-limit and credits headers beyond what every language holds as missing', async () => {
+    const { client } = scripted([
+      {
+        body: ACCOUNT,
+        headers: {
+          'x-alsoasked-credits': '9007199254740992',
+          'x-ratelimit-limit': '200',
+          'x-ratelimit-remaining': '199',
+          'x-ratelimit-reset': '253402300800',
+        },
+      },
+      {
+        body: ACCOUNT,
+        headers: {
+          'x-alsoasked-credits': '9007199254740991',
+          'x-ratelimit-limit': '200',
+          'x-ratelimit-remaining': '199',
+          'x-ratelimit-reset': '253402300799',
+        },
+      },
+    ]);
+    const beyond = await client.getAccount();
+    expect(beyond.meta.credits).toBeUndefined();
+    expect(beyond.meta.rateLimit).toBeUndefined();
+    const edge = await client.getAccount();
+    expect(edge.meta.credits).toBe(Number.MAX_SAFE_INTEGER);
+    expect(edge.meta.rateLimit?.resetAt.toISOString()).toBe('9999-12-31T23:59:59.000Z');
+  });
+
   it('retries a 5xx, then raises an APIError that says it is retryable', async () => {
     const { client, requests } = scripted([{ status: 503, body: 'down' }], { maxRetries: 1 });
     await expect(client.getAccount()).rejects.toMatchObject({ retryable: true, attempts: 2 });
