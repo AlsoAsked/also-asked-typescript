@@ -112,6 +112,11 @@ function normaliseV1(body: JsonObject): JsonObject {
  */
 export function decodeWebhook(raw: Uint8Array): WebhookEvent {
   let body = requireObject(parseJson(raw));
+  for (const name of ['event_id', 'id']) {
+    if (name in body && typeof body[name] !== 'string') {
+      throw new DecodeError(`${name} is not a string`);
+    }
+  }
   const isV1 = !('event_id' in body);
   if (isV1) {
     body = normaliseV1(body);

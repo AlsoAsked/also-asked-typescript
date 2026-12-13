@@ -178,6 +178,21 @@ describe('v1 webhook bodies', () => {
       );
     }
   });
+  it('reports an event_id or id that is not a JSON string as malformed', async () => {
+    const bodies = [
+      '{"event_id":12345,"event_type":"search_succeeded","id":"9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba"}',
+      '{"event_id":"4Jk2mQ9xVb7NzR1cT8yHp3LdWs6FgE0a","event_type":"search_succeeded","id":12345}',
+      '{"event_id":null,"id":"9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba"}',
+      '{"id":12345,"status":"success"}',
+    ];
+    for (const text of bodies) {
+      const body = new TextEncoder().encode(text);
+      const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
+      await expect(verifyWebhookAt(() => NOW, body, headers, WEBHOOK_KEY)).rejects.toBeInstanceOf(
+        WebhookMalformedBodyError,
+      );
+    }
+  });
 });
 
 describe('webhook argument mistakes', () => {

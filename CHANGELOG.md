@@ -16,6 +16,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Fixed
 
+- `verifyWebhook` raises `WebhookMalformedBodyError` for a signed body whose `event_id` or `id` isn't a JSON string
+  (`12345`, or a null `event_id`), instead of returning an event with an empty or missing ID.
 - After a lost response, `performSearch` and `startSearch` raise `SearchOutcomeUnknownError` for a typed error body
   on a status that doesn't carry it. Only a `400` `invalid_body`, a `402` `insufficient_credits` and a typed `422`
   prove that no search exists; an `invalid_body` on a `503` or an `insufficient_credits` on a `404` used to look
