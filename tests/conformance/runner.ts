@@ -6,6 +6,7 @@ import { defaultsDump } from '../../src/internal/defaults.ts';
 import { realSeams, type Seams } from '../../src/internal/seams.ts';
 import { signWebhookForTesting } from '../../src/testing.ts';
 import { verifyWebhookAt } from '../../src/webhooks.ts';
+import { leakedSecret, shownText } from './checks.ts';
 import {
   apiKeyOf,
   DEFAULT_CLOCK_START,
@@ -289,6 +290,50 @@ async function callOne(
   }
 }
 
+/**
+ * Runs a webhook vector through a form and returns what differs from its expectation: the event's fields, or the
+ * error's class, reason and `retryable`, that the error's forms show no secret and that a rejected body stops
+ * being read.
+ */
+export async function checkVector(vector: Json, form: 'raw' | 'request'): Promise<string[]> {
+  const outcome = await runVector(vector, form);
+  const expected: Json = vector.expect;
+  if ('event' in expected) {
+    return outcome.value instanceof Error
+      ? [`event: got ${errorClass(outcome.value)}: ${outcome.value.message}`]
+      : missing(normaliseValue(outcome.value), expected.event, 'event');
+  }
+  if (!(outcome.value instanceof Error)) {
+    return [`error: expected ${expected.error.class}, got an event`];
+  }
+  const failures: string[] = [];
+  const dump = normaliseError(outcome.value);
+  const want: Json = expected.error;
+  if (dump.class !== want.class) {
+    failures.push(`error: class ${dump.class} != ${want.class}`);
+  }
+  if (want.reason !== undefined && dump.reason !== want.reason) {
+    failures.push(`error: reason ${dump.reason} != ${want.reason}`);
+  }
+  if (want.retryable !== undefined && !match(dump.retryable, want.retryable)) {
+    failures.push(`error: retryable ${dump.retryable} != ${want.retryable}`);
+  }
+  if (vector.reads?.cancelled === true && outcome.reads?.cancelled !== true) {
+    failures.push('reads: the body was not cancelled');
+  }
+  const maxChunks = vector.reads?.maxChunksRead;
+  if (maxChunks !== undefined && Number(outcome.reads?.chunksRead) > Number(maxChunks)) {
+    failures.push(`reads: ${outcome.reads?.chunksRead} chunks read, over ${maxChunks}`);
+  }
+  if (
+    want.secretsAbsent === true &&
+    leakedSecret(secretForms(outcome.value), [vectorKey(vector)]) !== null
+  ) {
+    failures.push('error: secretsAbsent: the signing key appears in the error forms');
+  }
+  return failures;
+}
+
 function secretForms(error: unknown, depth = 0): string[] {
   const forms: string[] = [];
   try {
@@ -323,7 +368,7 @@ function checkError(
   actual: unknown,
   want: Json,
   values: Readonly<Record<string, string>>,
-  secret: string,
+  secrets: readonly string[],
 ): string[] {
   if (!(actual instanceof Error)) {
     return [`${stepId}: expected error ${want.class}, got ${typeof actual}`];
@@ -374,21 +419,17 @@ function checkError(
   }
   for (const name of (want.present ?? []) as string[]) {
     if (dump[name] === null || dump[name] === undefined) {
-      failures.push(`${stepId}: ${name} missing`);
+      failures.push(`${stepId}: present ${name} missing`);
     }
   }
   for (const name of (want.absent ?? []) as string[]) {
     if (dump[name] !== null && dump[name] !== undefined) {
-      failures.push(`${stepId}: ${name} present`);
+      failures.push(`${stepId}: absent ${name} present`);
     }
   }
   failures.push(...checkMessage(stepId, actual, dump, want, values));
-  if (
-    want.secretsAbsent === true &&
-    secret !== '' &&
-    secretForms(actual).some((form) => form.includes(secret))
-  ) {
-    failures.push(`${stepId}: API key appears in error forms`);
+  if (want.secretsAbsent === true && leakedSecret(secretForms(actual), secrets) !== null) {
+    failures.push(`${stepId}: secretsAbsent: a secret appears in the error's forms`);
   }
   return failures;
 }
@@ -449,30 +490,52 @@ function checkMeta(stepId: string, actual: unknown, want: Json): string[] {
 }
 
 /** Checks a step's value against the scenario's `value`, and that the named fields stay out of its string forms. */
-function checkValue(stepId: string, actual: unknown, expected: Json): string[] {
+function checkValue(
+  stepId: string,
+  actual: unknown,
+  expected: Json,
+  secrets: readonly string[],
+): string[] {
   const failures = missing(normaliseValue(actual), expected.value, stepId);
-  for (const name of (expected.stringFormsOmit ?? []) as string[]) {
-    const text = String((actual as Json)?.[name] ?? '');
-    if (text !== '') {
-      const forms = [String(actual), inspect(actual, { depth: 6 }), JSON.stringify(actual) ?? ''];
-      if (forms.some((form) => form.includes(text))) {
-        failures.push(`${stepId}: ${name} appears in a string form`);
-      }
+  const forms = [String(actual), inspect(actual, { depth: 6 }), JSON.stringify(actual) ?? ''];
+  const named = ((expected.stringFormsOmit ?? []) as string[]).map((name) => [
+    name,
+    String((actual as Json)?.[name] ?? ''),
+  ]);
+  for (const [name, text] of named) {
+    if (shownText(forms, [text ?? '']) !== null) {
+      failures.unshift(`${stepId}: stringFormsOmit: ${name} appears in a string form`);
     }
+  }
+  if (expected.secretsAbsent === true && leakedSecret(forms, secrets) !== null) {
+    failures.push(`${stepId}: secretsAbsent: a secret appears in the value's forms`);
   }
   return failures;
 }
+
+const OUTCOME_KEYS: ReadonlySet<string> = new Set([
+  'error',
+  'cancelled',
+  'value',
+  'meta',
+  'stringFormsOmit',
+  'secretsAbsent',
+]);
 
 function checkOutcome(
   stepId: string,
   actual: unknown,
   expected: Json,
-  scenario: Json,
+  secrets: readonly string[],
   values: Readonly<Record<string, string>>,
   cancelReason?: unknown,
 ): string[] {
+  const unknown = Object.keys(expected as object).filter((key) => !OUTCOME_KEYS.has(key));
+  if (unknown.length > 0) {
+    return [`${stepId}: unknown expectation key ${unknown.join(', ')}`];
+  }
   if ('error' in expected) {
-    return checkError(stepId, actual, expected.error, values, apiKeyOf(scenario));
+    return checkError(stepId, actual, expected.error, values, secrets);
   }
   if ('cancelled' in expected) {
     // The call must reject with the reason of the signal the runner aborted, not with some other error.
@@ -485,7 +548,7 @@ function checkOutcome(
   }
   return [
     ...('meta' in expected ? checkMeta(stepId, actual, expected.meta) : []),
-    ...('value' in expected ? checkValue(stepId, actual, expected) : []),
+    ...('value' in expected ? checkValue(stepId, actual, expected, secrets) : []),
   ];
 }
 
@@ -501,12 +564,35 @@ function valuesFor(error: unknown, base: Readonly<Record<string, string>>): Reco
   return out;
 }
 
+/**
+ * The `fetch` a scenario's `httpClient` names, built over the pass's own: the in-process fetch, or the platform's.
+ * `sdk` leaves the SDK's own; the stack's default, the README's counting form and the variants meant for other
+ * stacks (a default timeout, client-level default headers) are all the platform's `fetch`, called through a wrapper.
+ */
+function injectedClient(
+  kind: string | undefined,
+  base: typeof fetch | undefined,
+): typeof fetch | undefined {
+  if (kind === undefined || kind === 'sdk') {
+    return base;
+  }
+  const send: typeof fetch = base ?? (async (input, init) => await fetch(input, init));
+  if (kind === 'marker-header') {
+    return async (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('X-Injected-Client', '1');
+      return await send(input, { ...init, headers });
+    };
+  }
+  return async (input, init) => await send(input, init);
+}
+
 /** Builds the client a scenario describes, with this pass's seams. */
 function buildClient(
   scenario: Json,
   placeholders: Readonly<Record<string, string>>,
   seams: Seams,
-  httpClient: typeof fetch | undefined,
+  base: typeof fetch | undefined,
 ): AlsoAskedClient {
   const spec: Json = scenario.client ?? {};
   const key = apiKeyOf(scenario);
@@ -526,6 +612,14 @@ function buildClient(
   if (typeof given['baseUrl'] === 'string') {
     options['baseUrl'] = replacePlaceholders(given['baseUrl'], placeholders);
   }
+  const httpClient = injectedClient(given['httpClient'] as string | undefined, base);
+  const unknownOptions = Object.keys(given).filter(
+    (name) =>
+      !['environment', 'maxRetries', 'userAgentSuffix', 'baseUrl', 'httpClient'].includes(name),
+  );
+  if (unknownOptions.length > 0) {
+    throw new Error(`unknown client option ${unknownOptions.join(', ')}`);
+  }
   if (httpClient !== undefined) {
     options['httpClient'] = httpClient;
   }
@@ -535,6 +629,38 @@ function buildClient(
     );
   }
   return withSeams(seams, () => new AlsoAskedClient(key, options));
+}
+
+/** The scenario's environment variables that `fromEnv` doesn't read, such as `HTTPS_PROXY`, with placeholders filled. */
+function otherEnvironment(
+  scenario: Json,
+  placeholders: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries((scenario.client?.env ?? {}) as Record<string, string>)
+      .filter(([name]) => !name.startsWith('ALSOASKED_'))
+      .map(([name, value]) => [name, replacePlaceholders(value, placeholders)]),
+  );
+}
+
+/** Runs with the variables set in `process.env`, then puts the earlier values back. */
+async function withProcessEnv<T>(
+  variables: Readonly<Record<string, string>>,
+  run: () => Promise<T>,
+): Promise<T> {
+  const previous = Object.keys(variables).map((name) => [name, process.env[name]] as const);
+  Object.assign(process.env, variables);
+  try {
+    return await run();
+  } finally {
+    for (const [name, value] of previous) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  }
 }
 
 function withEnvironment<T>(
@@ -592,27 +718,11 @@ function constructFailures(
     if (!('error' in expected)) {
       return [`unexpected construction error ${String(error)}`];
     }
-    const dump = normaliseError(error);
     const want: Json = expected.error;
-    if (dump.class !== want.class) {
-      failures.push(`construct class ${dump.class} != ${want.class}`);
-    }
-    for (const text of (want.messageContains ?? []) as string[]) {
-      if (!String(dump.message).includes(fill(text, {}))) {
-        failures.push(`construct message lacks ${JSON.stringify(text)}`);
-      }
-    }
-    if (
-      want.secretsAbsent === true &&
-      secret !== '' &&
-      secretForms(error).some((form) => form.includes(secret))
-    ) {
-      failures.push('API key appears in construction error');
-    }
-    return failures;
+    return checkError('construct', error, want, {}, [secret]);
   }
   if ('error' in expected) {
-    return ['construction succeeded'];
+    return ['construct: construction succeeded'];
   }
   const value = {
     environment: client.environment,
@@ -620,12 +730,8 @@ function constructFailures(
     defaults: defaultsDump(),
   };
   failures.push(...missing(value, expected.value, 'construct'));
-  if (
-    expected.secretsAbsent === true &&
-    secret !== '' &&
-    secretForms(client).some((form) => form.includes(secret))
-  ) {
-    failures.push('API key appears in client');
+  if (expected.secretsAbsent === true && leakedSecret(secretForms(client), [secret]) !== null) {
+    failures.push('construct: secretsAbsent: a secret appears in the client');
   }
   return failures;
 }
@@ -790,6 +896,26 @@ async function playSteps(setup: Setup, client: AlsoAskedClient): Promise<Played>
   };
 }
 
+const EXPECT_KEYS: ReadonlySet<string> = new Set([
+  'construct',
+  'distinctIdempotencyKeys',
+  'elapsed',
+  'proxySawConnect',
+  'realTime',
+  'steps',
+]);
+
+/** The secrets a step's forms must not show: the API key, and the signing key of a webhook vector it verifies. */
+function stepSecrets(scenario: Json, stepId: string): string[] {
+  const secrets = [apiKeyOf(scenario)];
+  const calls = ((scenario.steps ?? []) as Json[]).flatMap((step) => step.parallel ?? [step]);
+  const call = calls.find((item) => item.id === stepId);
+  if (typeof call?.args?.vector === 'string') {
+    secrets.push(vectorKey(loadVector(call.args.vector)));
+  }
+  return secrets.filter((secret) => secret !== '');
+}
+
 /** Checks what the scenario says about the steps: time, keys, each step's outcome and the elapsed bounds. */
 function checkPlayed(setup: Setup, played: Played): string[] {
   const { scenario, expected } = setup;
@@ -810,13 +936,17 @@ function checkPlayed(setup: Setup, played: Played): string[] {
       failures.push(`Idempotency-Key values of ${distinct.join(', ')} must all differ`);
     }
   }
+  const unknown = Object.keys(expected as object).filter((key) => !EXPECT_KEYS.has(key));
+  if (unknown.length > 0) {
+    failures.push(`unknown expectation key ${unknown.join(', ')}`);
+  }
   for (const [stepId, outcome] of Object.entries((expected.steps ?? {}) as Record<string, Json>)) {
     failures.push(
       ...checkOutcome(
         stepId,
         played.steps[stepId],
         outcome,
-        scenario,
+        stepSecrets(scenario, stepId),
         {},
         played.cancelControllers.get(stepId)?.signal.reason,
       ),
@@ -856,7 +986,9 @@ async function checkServer(
   cancels: readonly Json[],
 ): Promise<string[]> {
   const verdict: Json = await server.verdict(sessionId);
-  const failures: string[] = [...((verdict.failures ?? []) as string[])];
+  const failures: string[] = ((verdict.failures ?? []) as string[]).map((text) =>
+    text.replace(/^exchange (\S+): /u, '$1: '),
+  );
   const allCancelsAtZero = cancels.length > 0 && cancels.every((event) => Number(event.at) <= 0);
   if ((verdict.unconsumed as string[]).length > 0 && !allCancelsAtZero) {
     failures.push(`unconsumed ${JSON.stringify(verdict.unconsumed)}`);
@@ -903,7 +1035,9 @@ export async function runScenario(
   }
   const { fake } = setup.attempt;
   const client = buildClient(scenario, placeholders, seams, fake?.fetch);
-  const played = await playSteps(setup, client);
+  const played = await withProcessEnv(otherEnvironment(scenario, placeholders), () =>
+    playSteps(setup, client),
+  );
   const failures = [
     ...constructProblems,
     ...setup.keySeam.failures(),

@@ -152,6 +152,20 @@ export function normaliseValue(value: Json, kind?: string): Json {
   }
 }
 
+/** The flat dump CONTRACT.md fixes for `searchInputs`: the terms, then each option or null when it wasn't sent. */
+function searchInputs(value: Json): Json {
+  const options: Json = value.options ?? {};
+  return {
+    terms: [...value.terms],
+    language: options.language ?? null,
+    region: options.region ?? null,
+    depth: options.depth ?? null,
+    fresh: options.fresh ?? null,
+    notifyWebhooks: options.notifyWebhooks ?? null,
+    coordinates: coordinates(options.coordinates ?? null),
+  };
+}
+
 const CLASS_NAMES: Record<string, string> = {
   APIError: 'ApiError',
   APIConnectionError: 'ApiConnectionError',
@@ -219,7 +233,7 @@ export function normaliseError(error: unknown): Json {
     } else if (name === 'requestIds' || name === 'rayIds') {
       value = [...(value as string[])];
     } else if (name === 'searchInputs') {
-      value = { terms: [...value.terms], ...value.options };
+      value = searchInputs(value);
     }
     out[name] = value;
   }
@@ -253,9 +267,8 @@ export function match(actual: Json, expected: Json): boolean {
     if (typeof actual !== 'object' || actual === null || Array.isArray(actual)) {
       return false;
     }
-    return Object.entries(expected as Record<string, Json>).every(
-      ([key, value]) =>
-        key in (actual as object) && match((actual as Record<string, Json>)[key], value),
+    return Object.entries(expected as Record<string, Json>).every(([key, value]) =>
+      match((actual as Record<string, Json>)[key], value),
     );
   }
   return actual === expected;
@@ -276,8 +289,9 @@ export function missing(actual: Json, expected: Json, path = 'value'): string[] 
     !Array.isArray(actual)
   ) {
     for (const [key, value] of Object.entries(expected as Record<string, Json>)) {
-      if (key in (actual as object)) {
-        out.push(...missing((actual as Record<string, Json>)[key], value, `${path}.${key}`));
+      const item = (actual as Record<string, Json>)[key];
+      if (key in (actual as object) || match(item, value)) {
+        out.push(...missing(item, value, `${path}.${key}`));
       } else {
         out.push(`${path}.${key} missing`);
       }

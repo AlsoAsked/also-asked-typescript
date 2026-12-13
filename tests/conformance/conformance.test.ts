@@ -4,18 +4,9 @@ import { version as nodeVersion, release } from 'node:process';
 import * as zlib from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { VERSION } from '../../src/version.ts';
-import {
-  CONFORMANCE,
-  type Json,
-  LANGUAGE,
-  loadVector,
-  manifest,
-  ROOT,
-  readJson,
-} from './corpus.ts';
+import { CONFORMANCE, LANGUAGE, manifest, ROOT, readJson, webhookVectorCases } from './corpus.ts';
 import { MockServer } from './mock-server.ts';
-import { match, missing, normaliseError, normaliseValue } from './normalise.ts';
-import { type RunResult, runScenario, runVector } from './runner.ts';
+import { checkVector, type RunResult, runScenario } from './runner.ts';
 
 const passes = (process.env['ALSOASKED_PASSES'] ?? 'in-process,socket').split(',');
 const results: Record<string, RunResult | { status: string; reason?: string; pass: string[] }> = {};
@@ -111,10 +102,13 @@ describe('the conformance corpus is present', () => {
   });
 });
 
-const NEGATIVE = new Set([
-  'controls/wrong-outcome-expectation',
-  'controls/wrong-request-expectation',
-]);
+/** A pattern for a failure reason that opens with the expectation key, as `tools/check_results.py` requires. */
+function controlKey(key: string): RegExp {
+  return new RegExp(
+    `^(?:[A-Za-z0-9_-]+: )?(?:expected )?(?:(?:meta|error)\\.)?${key}(?![A-Za-z0-9])`,
+    'u',
+  );
+}
 
 describe('scenarios', () => {
   for (const entry of manifest.scenarios) {
@@ -161,7 +155,10 @@ describe('scenarios', () => {
             server: pass === 'socket' ? server : undefined,
           });
           merge(key, outcome);
-          if (!NEGATIVE.has(entry.id)) {
+          if (tags.includes('negative-control')) {
+            expect(outcome.status).toBe('failed');
+            expect(outcome.reason).toMatch(controlKey(entry.negativeControlKey ?? ''));
+          } else {
             expect(outcome.reason ?? '').toBe('');
           }
         });
@@ -171,46 +168,9 @@ describe('scenarios', () => {
 });
 
 describe('webhook vectors', () => {
-  const names = readdirSync(`${CONFORMANCE}/webhooks/vectors`)
-    .filter((name) => name.endsWith('.json'))
-    .map((name) => name.slice(0, -5));
-  for (const name of names) {
-    const vector: Json = loadVector(name);
-    if (vector.onlyFor !== undefined && !(vector.onlyFor as string[]).includes(LANGUAGE)) {
-      continue;
-    }
-    for (const form of ['raw', 'request'] as const) {
-      if (!(vector.forms as string[]).includes(form)) {
-        continue;
-      }
-      it(`${name} (${form})`, async () => {
-        const outcome = await runVector(vector, form);
-        const expected: Json = vector.expect;
-        if ('event' in expected) {
-          expect(outcome.value).not.toBeInstanceOf(Error);
-          expect(missing(normaliseValue(outcome.value), expected.event, 'event')).toEqual([]);
-          return;
-        }
-        expect(outcome.value).toBeInstanceOf(Error);
-        const dump = normaliseError(outcome.value);
-        expect(dump.class).toBe(expected.error.class);
-        if (expected.error.reason !== undefined) {
-          expect(dump.reason).toBe(expected.error.reason);
-        }
-        if (expected.error.retryable !== undefined) {
-          expect(match(dump.retryable, expected.error.retryable)).toBe(true);
-        }
-        if (vector.reads?.cancelled === true) {
-          expect(outcome.reads?.cancelled).toBe(true);
-        }
-        if (vector.reads?.maxChunksRead !== undefined) {
-          expect(outcome.reads?.chunksRead).toBeLessThanOrEqual(Number(vector.reads.maxChunksRead));
-        }
-        const key = typeof vector.signingKey === 'string' ? vector.signingKey : '';
-        if (key !== '') {
-          expect(JSON.stringify(dump)).not.toContain(key);
-        }
-      });
-    }
+  for (const { name, vector, form } of webhookVectorCases()) {
+    it(`${name} (${form})`, async () => {
+      expect(await checkVector(vector, form)).toEqual([]);
+    });
   }
 });

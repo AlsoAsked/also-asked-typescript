@@ -1,6 +1,6 @@
 /** Loads the conformance corpus: the manifest, expanded scenarios, webhook vectors and byte-exact bodies. */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -16,6 +16,7 @@ export interface ManifestEntry {
   readonly file: string;
   readonly tags: readonly string[];
   readonly onlyFor?: readonly string[];
+  readonly negativeControlKey?: string;
   readonly cases: readonly {
     readonly name: string;
     readonly onlyFor?: readonly string[];
@@ -89,6 +90,27 @@ export function loadScenario(id: string, caseName?: string): Json {
 
 export function loadVector(name: string): Json {
   return readJson(`${CONFORMANCE}/webhooks/vectors/${name}.json`);
+}
+
+/** Every webhook vector of the folder for this language, once per form the runner has (`raw` and `request`). */
+export function webhookVectorCases(): { name: string; vector: Json; form: 'raw' | 'request' }[] {
+  const cases: { name: string; vector: Json; form: 'raw' | 'request' }[] = [];
+  const names = readdirSync(`${CONFORMANCE}/webhooks/vectors`)
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => name.slice(0, -5))
+    .sort();
+  for (const name of names) {
+    const vector = loadVector(name);
+    if (vector.onlyFor !== undefined && !(vector.onlyFor as string[]).includes(LANGUAGE)) {
+      continue;
+    }
+    for (const form of ['raw', 'request'] as const) {
+      if ((vector.forms as string[]).includes(form)) {
+        cases.push({ name, vector, form });
+      }
+    }
+  }
+  return cases;
 }
 
 export function parseTime(value: string): number {

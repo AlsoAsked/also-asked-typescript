@@ -106,9 +106,9 @@ function httpDate(epochMs: number): string {
 
 function lowerHeaders(init: RequestInit | undefined): Map<string, string> {
   const out = new Map<string, string>();
-  for (const [name, value] of Object.entries((init?.headers ?? {}) as Record<string, string>)) {
+  new Headers(init?.headers).forEach((value, name) => {
     out.set(name.toLowerCase(), value);
-  }
+  });
   return out;
 }
 
