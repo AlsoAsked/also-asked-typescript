@@ -105,7 +105,7 @@ describe('the conformance corpus is present', () => {
 /** A pattern for a failure reason that opens with the expectation key, as `tools/check_results.py` requires. */
 function controlKey(key: string): RegExp {
   return new RegExp(
-    `^(?:[A-Za-z0-9_-]+: )?(?:expected )?(?:(?:meta|error)\\.)?${key}(?![A-Za-z0-9])`,
+    `^(?:[scp][0-9]+: )?(?:expected )?(?:(?:meta|error)\\.)?${key}(?![A-Za-z0-9])`,
     'u',
   );
 }
@@ -170,7 +170,13 @@ describe('scenarios', () => {
 describe('webhook vectors', () => {
   for (const { name, vector, form } of webhookVectorCases()) {
     it(`${name} (${form})`, async () => {
-      expect(await checkVector(vector, form)).toEqual([]);
+      const failures = await checkVector(vector, form);
+      merge(`webhook-vector/${name}`, {
+        status: failures.length === 0 ? 'passed' : 'failed',
+        pass: ['in-process'],
+        ...(failures.length === 0 ? {} : { reason: failures.slice(0, 8).join('; ') }),
+      });
+      expect(failures).toEqual([]);
     });
   }
 });

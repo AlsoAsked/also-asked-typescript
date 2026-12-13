@@ -164,7 +164,7 @@ function vectorKey(vector: Json): string {
 }
 
 /** Runs one webhook vector through one form, returning the event or the error. */
-export async function runVector(
+async function runVector(
   vector: Json,
   form: 'raw' | 'request',
 ): Promise<{ value: unknown; reads?: Json }> {
@@ -719,19 +719,19 @@ function constructFailures(
       return [`unexpected construction error ${String(error)}`];
     }
     const want: Json = expected.error;
-    return checkError('construct', error, want, {}, [secret]);
+    return checkError('c1', error, want, {}, [secret]);
   }
   if ('error' in expected) {
-    return ['construct: construction succeeded'];
+    return ['c1: construction succeeded'];
   }
   const value = {
     environment: client.environment,
     baseUrl,
     defaults: defaultsDump(),
   };
-  failures.push(...missing(value, expected.value, 'construct'));
+  failures.push(...missing(value, expected.value, 'c1'));
   if (expected.secretsAbsent === true && leakedSecret(secretForms(client), [secret]) !== null) {
-    failures.push('construct: secretsAbsent: a secret appears in the client');
+    failures.push('c1: secretsAbsent: a secret appears in the client');
   }
   return failures;
 }
@@ -987,7 +987,7 @@ async function checkServer(
 ): Promise<string[]> {
   const verdict: Json = await server.verdict(sessionId);
   const failures: string[] = ((verdict.failures ?? []) as string[]).map((text) =>
-    text.replace(/^exchange (\S+): /u, '$1: '),
+    text.replace(/^exchange \S+: /u, ''),
   );
   const allCancelsAtZero = cancels.length > 0 && cancels.every((event) => Number(event.at) <= 0);
   if ((verdict.unconsumed as string[]).length > 0 && !allCancelsAtZero) {
