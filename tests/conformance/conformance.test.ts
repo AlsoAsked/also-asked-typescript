@@ -18,11 +18,36 @@ const skips = new Map<string, string>(
   ]),
 );
 
-function runtimeMeets(requirement: string): boolean {
-  if (requirement.includes('zstd')) {
-    return typeof (zlib as unknown as Record<string, unknown>)['zstdDecompressSync'] === 'function';
-  }
-  return true;
+/**
+ * Decides a scenario's `requires` for Node's `fetch`: a 407 never reaches the caller (the Fetch spec turns it into a
+ * network error), a connection reset is never resent, and a zstd body needs zlib's decoder. A condition the runner
+ * doesn't know is taken to hold.
+ */
+function unmetRequirement(...requirements: (string | undefined)[]): string | undefined {
+  const known = requirements.filter((text): text is string => text !== undefined);
+  return known.find((text) => {
+    if (text.includes('delivers a 407')) {
+      return true;
+    }
+    if (text.includes('zstd')) {
+      return (
+        typeof (zlib as unknown as Record<string, unknown>)['zstdDecompressSync'] !== 'function'
+      );
+    }
+    return false;
+  });
+}
+
+const REASONS: readonly [string, string][] = [
+  [
+    'delivers a 407',
+    "the Fetch spec turns a 407 response into a network error, so Node's fetch never delivers one",
+  ],
+];
+
+function notApplicableReason(requirement: string): string {
+  const reason = REASONS.find(([text]) => requirement.includes(text))?.[1];
+  return `${requirement}: ${reason ?? 'not available on this runtime'}`;
 }
 
 function git(...args: string[]): string {
@@ -142,10 +167,11 @@ describe('scenarios', () => {
             results[key] = { status: 'skipped', reason: skipped, pass: [] };
             return;
           }
-          if (caseEntry?.requires !== undefined && !runtimeMeets(caseEntry.requires)) {
+          const unmet = unmetRequirement(entry.requires, caseEntry?.requires);
+          if (unmet !== undefined) {
             results[key] = {
               status: 'not-applicable',
-              reason: `${caseEntry.requires} is not available on this runtime`,
+              reason: notApplicableReason(unmet),
               pass: [],
             };
             return;

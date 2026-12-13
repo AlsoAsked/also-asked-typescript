@@ -17,6 +17,7 @@ export interface ManifestEntry {
   readonly tags: readonly string[];
   readonly onlyFor?: readonly string[];
   readonly negativeControlKey?: string;
+  readonly requires?: string;
   readonly cases: readonly {
     readonly name: string;
     readonly onlyFor?: readonly string[];
