@@ -40,6 +40,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
   field it lacks stays `undefined` even when an earlier response had it.
 - A call whose wait timeout passes while a `429`'s sleep returns late now raises that `RateLimitError` instead of an
   `APITimeoutError`.
+- `waitForSearch` with a `waitTimeout` of `0` now sends one GET and returns the search if it is complete, instead of
+  raising `SearchWaitTimeoutError` without a request.
 
 ## [1.0.1] - 2026-12-12
 

@@ -539,6 +539,8 @@ export class AlsoAskedClient {
     let pollIndex = 0;
     let first = pollFirstAtOnce;
     let completed: Search | null = null;
+    // A zero wait timeout still sends its one GET, which then answers to the request timeout alone.
+    let unbounded = pollFirstAtOnce && waitBound.expired();
     while (completed === null) {
       let gap = 0;
       if (first) {
@@ -547,21 +549,27 @@ export class AlsoAskedClient {
         gap = POLL_GAPS[pollIndex] ?? POLL_INTERVAL;
         pollIndex += 1;
       }
-      const { sleep, cut } = boundedDelay(gap, [waitBound]);
-      await seams.sleep(sleep, signal);
-      if (cut) {
-        throw waitTimedOut(state, searchId);
+      if (!unbounded) {
+        if (waitBound.expired()) {
+          throw waitTimedOut(state, searchId);
+        }
+        const { sleep, cut } = boundedDelay(gap, [waitBound]);
+        await seams.sleep(sleep, signal);
+        if (cut) {
+          throw waitTimedOut(state, searchId);
+        }
       }
       const configured = this.#config.requestTimeout ?? REQUEST_TIMEOUT_OTHER;
       const outcome = await this.#send({
         method: 'GET',
         path: `/search/${encodeURIComponent(searchId)}`,
-        requestTimeout: Math.min(configured, waitBound.remaining()),
+        requestTimeout: unbounded ? configured : Math.min(configured, waitBound.remaining()),
         search: SearchCall.pollOf(state),
         idempotencyKey: state.idempotencyKey,
-        waitBound,
+        waitBound: unbounded ? null : waitBound,
         signal,
       });
+      unbounded = false;
       completed = polledSearch(this.#errors, outcome, state);
     }
     return completed;

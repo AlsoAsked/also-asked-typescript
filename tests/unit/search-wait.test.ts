@@ -106,6 +106,21 @@ describe('limits on time', () => {
     await expect(client.getAccount()).rejects.toBeInstanceOf(APIError);
     expect(draws).toBe(0);
   });
+
+  it('sends one GET when waitForSearch has a zero wait timeout', async () => {
+    const running = scripted([{ body: RUNNING }]);
+    await expect(
+      running.client.waitForSearch(SEARCH.id, { waitTimeout: 0 }),
+    ).rejects.toBeInstanceOf(SearchWaitTimeoutError);
+    expect(running.requests).toHaveLength(1);
+    expect(running.clock.sleeps).toEqual([]);
+
+    const complete = scripted([{ body: SEARCH }]);
+    await expect(
+      complete.client.waitForSearch(SEARCH.id, { waitTimeout: 0 }),
+    ).resolves.toMatchObject({ id: SEARCH.id, isComplete: true });
+    expect(complete.requests).toHaveLength(1);
+  });
 });
 
 describe('cancellation', () => {
