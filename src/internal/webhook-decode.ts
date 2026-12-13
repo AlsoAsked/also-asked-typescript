@@ -59,22 +59,48 @@ function checkedResults(value: unknown, where: string): readonly JsonObject[] {
   });
 }
 
+/** The number of results in a result's subtree, itself included. */
+function subtreeSize(result: JsonObject): number {
+  return 1 + childObjects(result).reduce((sum, child) => sum + subtreeSize(child), 0);
+}
+
 /**
- * Keeps the real top-level results of a v1 body. v1 lists every child result again at the top level, with its
- * own subtree, so a top-level result whose whole subtree equals one nested under another result is a copy and is
- * dropped (compared as canonical JSON); positions are then rebuilt from the tree.
+ * Keeps the real top-level results of a v1 body. A live v1 body lists every child result again at the top level,
+ * with its own subtree; a sandbox one doesn't, so copies are removed only when present, by multiset subtraction
+ * (CONTRACT.md, "Webhooks"). The top-level results are taken from the largest subtree down, and among equal sizes
+ * from the last listed back: one whose whole subtree (compared as canonical JSON) equals a strict descendant that a
+ * kept root still owes is a copy, which pays that one occurrence; any other is a root, which owes each of its
+ * strict descendants once. The roots keep v1's order, and positions are then rebuilt from the tree.
  */
 function v1Roots(results: readonly JsonObject[]): readonly JsonObject[] {
-  const nested = new Set(results.flatMap(descendantObjects).map(canonical));
+  const order = results
+    .map((result, index) => ({ index, size: subtreeSize(result), key: canonical(result) }))
+    .sort((a, b) => b.size - a.size || b.index - a.index);
+  const owed = new Map<string, number>();
+  const copies = new Set<number>();
+  for (const { index, key } of order) {
+    const debt = owed.get(key) ?? 0;
+    if (debt > 0) {
+      owed.set(key, debt - 1);
+      copies.add(index);
+      continue;
+    }
+    for (const descendant of descendantObjects(results[index] ?? {})) {
+      const descendantKey = canonical(descendant);
+      owed.set(descendantKey, (owed.get(descendantKey) ?? 0) + 1);
+    }
+  }
   return withPositions(
-    results.filter((result) => !nested.has(canonical(result))),
+    results.filter((_result, index) => !copies.has(index)),
     [],
   );
 }
 
 /**
  * Rewrites a v1 body into the v1.1 shape the decoder reads: each query's status comes from its results (v1 can't
- * tell `error` from `no_results`), and `queries` is empty unless the whole search succeeded.
+ * tell `error` from `no_results`, so a query without results has a null status). `queries` keeps every query when
+ * the search's status is `success`, the one status the server lists v1 queries for; for any other status it is
+ * null when the wire's is null and empty otherwise, so `isComplete` reads the same as for the v1.1 body.
  * See CONTRACT.md, Webhooks.
  */
 function normaliseV1(body: JsonObject): JsonObject {
@@ -89,14 +115,8 @@ function normaliseV1(body: JsonObject): JsonObject {
     const roots = v1Roots(checkedResults(query['results'], `queries[${String(index)}].results`));
     return { ...query, status: roots.length > 0 ? 'success' : null, results: roots };
   });
-  const wholeSuccess =
-    body['status'] === 'success' &&
-    normalised.length > 0 &&
-    normalised.every((query) => query.status === 'success');
-  // A search that didn't wholly succeed has no queries; one whose `queries` was null stays null, so
-  // `isComplete` reads the same as for the v1.1 body.
   let decoded: unknown = [];
-  if (wholeSuccess) {
+  if (body['status'] === 'success') {
     decoded = normalised;
   } else if (queries === null || queries === undefined) {
     decoded = null;

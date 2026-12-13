@@ -81,9 +81,13 @@ function trimSpaceAndTab(value: string): string {
   return value.replace(/^[ \t]+|[ \t]+$/gu, '');
 }
 
-/** The first element of a header value; neither webhook header can contain a comma, and servers join repeats. */
-function firstElement(value: string): string {
-  return trimSpaceAndTab(value.split(',')[0] ?? '');
+/**
+ * The first element of a header value, trimmed of spaces and tabs; neither webhook header can contain a comma, and
+ * servers join repeats. A value that is empty after trimming counts as missing.
+ */
+function firstElement(value: string): string | null {
+  const first = trimSpaceAndTab(value.split(',')[0] ?? '');
+  return first === '' ? null : first;
 }
 
 function headerValue(headers: HeaderBag, name: string): string | null {
@@ -264,7 +268,8 @@ async function readCapped(request: WebhookRequest, maxBodyBytes: number): Promis
  * @throws {@link WebhookVerificationError} for a missing or malformed header, a wrong signature or a stale
  * timestamp; answer 401.
  * @throws {@link WebhookMalformedBodyError} for an authentic body that can't be used; answer 2xx and log it.
- * @throws {@link ConfigurationError} for a blank signing key, or one with leading or trailing whitespace.
+ * @throws {@link ConfigurationError} for an empty signing key, or one that starts or ends with a space or a
+ * character outside printable ASCII.
  *
  * @example
  * ```ts

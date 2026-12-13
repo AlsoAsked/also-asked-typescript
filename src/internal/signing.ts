@@ -6,17 +6,22 @@ export const SIGNATURE_HEADER = 'X-AlsoAsked-Signature';
 /** The header that carries a delivery's Unix timestamp, in seconds. */
 export const TIMESTAMP_HEADER = 'X-AlsoAsked-Timestamp';
 
+/** A key whose first and last characters are printable ASCII without the space, U+0021 to U+007E. */
+const PRINTABLE_EDGES = /^[\x21-\x7E](?:.*[\x21-\x7E])?$/su;
+
 /**
- * Checks that a webhook signing key can be used: a string with no leading or trailing whitespace.
+ * Checks that a webhook signing key can be used: a non-empty string whose first and last characters are printable
+ * ASCII other than the space (CONTRACT.md, "Webhooks"). That refuses a whitespace-only key and one with a control
+ * character, a BOM or any other character outside printable ASCII at either end. The key is never trimmed.
  *
  * @param signingKey - The key to check, which a JavaScript caller may have left unset.
- * @throws {@link ConfigurationError} for a blank key, or one with whitespace around it.
+ * @throws {@link ConfigurationError} for an empty key, or one that starts or ends with such a character.
  */
 export function validateSigningKey(signingKey: unknown): asserts signingKey is string {
-  if (typeof signingKey !== 'string' || signingKey === '' || signingKey.trim() !== signingKey) {
+  if (typeof signingKey !== 'string' || !PRINTABLE_EDGES.test(signingKey)) {
     throw makeError(
       ConfigurationError,
-      'The webhook signing key is empty or has leading or trailing whitespace.',
+      'The webhook signing key is empty, or starts or ends with a space or a character outside printable ASCII.',
     );
   }
 }

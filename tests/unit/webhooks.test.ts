@@ -5,6 +5,7 @@ import {
   ConfigurationError,
   InvalidArgumentError,
   WebhookBodyTooLargeError,
+  type WebhookEvent,
   WebhookMalformedBodyError,
   WebhookVerificationError,
 } from '../../src/index.ts';
@@ -228,5 +229,106 @@ describe('verifying a request that was already read', () => {
     await expect(verifyWebhook(request, WEBHOOK_KEY)).rejects.toMatchObject({
       argument: 'request',
     });
+  });
+});
+
+describe('webhook verification edges', () => {
+  it('refuses a signing key that starts or ends with a space or a character outside printable ASCII', async () => {
+    const body = sampleWebhookBody();
+    for (const key of ['', ' ', `${WEBHOOK_KEY} `, `﻿${WEBHOOK_KEY}`, `${WEBHOOK_KEY}\u001C`]) {
+      await expect(verifyWebhookAt(() => NOW, body, {}, key)).rejects.toBeInstanceOf(
+        ConfigurationError,
+      );
+    }
+  });
+
+  it('counts a header that is empty after trimming as missing', async () => {
+    const body = sampleWebhookBody();
+    const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
+    for (const blank of [
+      { ...headers, 'x-alsoasked-timestamp': '' },
+      { ...headers, 'x-alsoasked-signature': ' \t ' },
+    ]) {
+      await expect(verifyWebhookAt(() => NOW, body, blank, WEBHOOK_KEY)).rejects.toMatchObject({
+        reason: 'missing_header',
+      });
+    }
+  });
+
+  it('reports an authentic body that starts with a byte order mark as malformed', async () => {
+    const body = new Uint8Array([0xef, 0xbb, 0xbf, ...sampleWebhookBody()]);
+    const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
+    await expect(verifyWebhookAt(() => NOW, body, headers, WEBHOOK_KEY)).rejects.toBeInstanceOf(
+      WebhookMalformedBodyError,
+    );
+  });
+});
+
+describe('v1 webhook normalisation', () => {
+  const result = (question: string, results: unknown[] = []): Record<string, unknown> => ({
+    question,
+    results,
+  });
+
+  async function decodeV1(body: Record<string, unknown>): Promise<WebhookEvent> {
+    const bytes = new TextEncoder().encode(JSON.stringify(body));
+    const headers = await signWebhookForTesting(bytes, WEBHOOK_KEY, new Date(NOW * 1000));
+    return await verifyWebhookAt(() => NOW, bytes, headers, WEBHOOK_KEY);
+  }
+
+  it('keeps every query of a successful search, a query without results with an empty status', async () => {
+    const event = await decodeV1({
+      id: 'abc',
+      status: 'success',
+      queries: [
+        { term: 'a', results: [result('q1')] },
+        { term: 'b', results: [] },
+      ],
+    });
+    expect(event.search.queries.map((query) => [query.term, query.status])).toEqual([
+      ['a', 'success'],
+      ['b', ''],
+    ]);
+  });
+
+  it('removes top-level copies as a multiset, keeping a root equal to a nested result', async () => {
+    const child = result('child');
+    const event = await decodeV1({
+      id: 'abc',
+      status: 'success',
+      queries: [
+        {
+          term: 'a',
+          // A child listed again as a copy, and a root whose content equals the child of another root.
+          results: [result('parent', [child]), child, result('other', [child]), child],
+        },
+      ],
+    });
+    const roots = event.search.queries[0]?.results.map((item) => item.question);
+    expect(roots).toEqual(['parent', 'other']);
+
+    const rootEqualsNested = await decodeV1({
+      id: 'abc',
+      status: 'success',
+      queries: [{ term: 'a', results: [result('parent', [child]), child, child] }],
+    });
+    expect(rootEqualsNested.search.queries[0]?.results.map((item) => item.question)).toEqual([
+      'parent',
+      'child',
+    ]);
+
+    const plain = await decodeV1({
+      id: 'abc',
+      status: 'success',
+      queries: [{ term: 'a', results: [result('only', [result('nested')]), result('nested')] }],
+    });
+    expect(plain.search.queries[0]?.results.map((item) => item.question)).toEqual(['only']);
+
+    const sandbox = await decodeV1({
+      id: 'abc',
+      status: 'success',
+      queries: [{ term: 'a', results: [result('x', [result('y')]), result('y', [result('z')])] }],
+    });
+    expect(sandbox.search.queries[0]?.results.map((item) => item.question)).toEqual(['x', 'y']);
   });
 });

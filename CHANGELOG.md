@@ -54,6 +54,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
   of being read in local time, and a response body that starts with a byte order mark is unparsable.
 - `startSearch` is no longer bounded by the 20-minute wait default, and the first GET of `waitForSearch` isn't capped
   by `waitTimeout`. A `SearchOutcomeUnknownError` at a deadline carries the last attempt's error as its `cause`.
+- `verifyWebhook` refuses a signing key that starts or ends with a control character, a byte order mark or another
+  character outside printable ASCII, treats a header that is empty after trimming as missing, and raises
+  `WebhookMalformedBodyError` for a body that starts with a byte order mark. A v1 body keeps every query of a
+  successful search, and keeps a top-level result that only looks like a nested one.
 
 ## [1.0.1] - 2026-12-12
 
