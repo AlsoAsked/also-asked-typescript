@@ -96,6 +96,35 @@ describe('cancellation', () => {
     ]);
     await expect(client.deleteSearch(SEARCH.id)).resolves.toMatchObject({ replayed: false });
   });
+
+  it('retries the confirming GET like any GET, within its own maxRetries', async () => {
+    const lost = { status: 500, body: { status: 'internal_server', message: 'x' } };
+    const gone = { status: 404, body: { status: 'not_found', message: 'gone' } };
+    const retried = scripted(
+      [lost, gone, { fault: 'reset' }, lost, { body: { ...SEARCH, deleted: true } }],
+      { maxRetries: 2 },
+    );
+    await expect(retried.client.deleteSearch(SEARCH.id)).resolves.toMatchObject({
+      replayed: false,
+    });
+    expect(retried.requests.map((request) => request.init?.method)).toEqual([
+      'DELETE',
+      'DELETE',
+      'GET',
+      'GET',
+      'GET',
+    ]);
+    const spent = scripted([lost, gone, { fault: 'reset' }, { fault: 'reset' }, lost], {
+      maxRetries: 1,
+    });
+    await expect(spent.client.deleteSearch(SEARCH.id)).rejects.toBeInstanceOf(NotFoundError);
+    expect(spent.requests.map((request) => request.init?.method)).toEqual([
+      'DELETE',
+      'DELETE',
+      'GET',
+      'GET',
+    ]);
+  });
 });
 
 describe('a poll after a lost POST', () => {

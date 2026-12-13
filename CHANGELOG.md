@@ -16,6 +16,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Fixed
 
+- The GET that confirms a retried `deleteSearch` after a `not_found` is now retried like any GET, with its own
+  `maxRetries` budget, so a `500` or a reset on it no longer turns a deletion that worked into `NotFoundError`.
 - `verifyWebhook` raises `WebhookMalformedBodyError` for a signed body whose `event_id` or `id` isn't a JSON string
   (`12345`, or a null `event_id`), instead of returning an event with an empty or missing ID.
 - After a lost response, `performSearch` and `startSearch` raise `SearchOutcomeUnknownError` for a typed error body

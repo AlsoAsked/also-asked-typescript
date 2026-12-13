@@ -182,7 +182,7 @@ export class RetryLoop {
           {
             requestTimeout,
             timeoutIsDefault: false,
-            maxRetries: 0,
+            maxRetries: spec.maxRetries,
             maxRetryWait: spec.maxRetryWait,
           },
           {
