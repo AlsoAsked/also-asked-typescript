@@ -117,6 +117,17 @@ description = "Decode the generated 1,000-term depth-3 body through the packed t
 depends = ["pack"]
 run = "node scripts/memory-budget.ts"
 
+# The weekly SDK health workflow in the conformance repo runs the health:* tasks.
+[tasks."health:smoke"]
+description = "The sandbox smoke suite from the packed tarball, failing when ALSOASKED_API_KEY is missing or the sandbox is below its thresholds (the weekly health run)"
+depends = ["install", "pack"]
+run = "node tests/package/sandbox-smoke.mjs --release"
+
+[tasks."health:audit"]
+description = "The dependency audit for the weekly health run"
+depends = ["install"]
+run = "mise run audit"
+
 [tasks.consumer]
 description = "Type-check the packed tarball on TypeScript 5.0 to 7.0 under nodenext, bundler and each runtime's types"
 run = ["$YARN build", "$YARN pack:tarball", "$YARN consumer"]

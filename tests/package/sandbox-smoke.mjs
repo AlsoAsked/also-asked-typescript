@@ -73,6 +73,10 @@ if (account.credits < MIN_CREDITS || remaining < MIN_RATE_REMAINING) {
   process.exit(0);
 }
 
+// The sandbox finishes [timeout] 120 s after the POST, so it starts first and is waited for last, with headroom for
+// scheduling; the other checks run inside those 120 s.
+const slow = await client.startSearch('[timeout]');
+
 requests = 0;
 let idempotencyKey = client.newIdempotencyKey();
 let error = await expectRejection(
@@ -121,10 +125,6 @@ assert.equal(requests, 1, `402 case sent ${requests} requests, expected 1`);
 for (const term of ['[error]', '[no_results]', '[delay 1]']) {
   await client.startSearch(term);
 }
-const slow = await client.startSearch('[timeout]');
-// The sandbox finishes [timeout] 120 s after the POST; leave headroom for scheduling.
-const waited = await client.waitForSearch(slow.id, { waitTimeout: 150_000 });
-assert.equal(waited.isComplete, true, '[timeout] eventually completes');
 
 let seen = 0;
 for await (const _summary of client.iterateSearches({ count: 100 })) {
@@ -133,5 +133,8 @@ for await (const _summary of client.iterateSearches({ count: 100 })) {
     break;
   }
 }
+
+const waited = await client.waitForSearch(slow.id, { waitTimeout: 150_000 });
+assert.equal(waited.isComplete, true, '[timeout] eventually completes');
 client.close();
 console.log('sandbox smoke suite passed');
