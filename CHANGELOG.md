@@ -6,6 +6,14 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ## [Unreleased]
 
+### Changed
+
+- The examples handle what a real program meets. The bulk search waits the default 20 minutes for each batch, keeps a
+  batch that is still running and moves on, and sends a batch with an unknown outcome once more with the same key. The
+  Next.js and Workers handlers take the caller's `Idempotency-Key` header, return the key, and answer an unknown
+  outcome or their own time limit with `503`, so the caller sends the same request again. `performSearch` no longer
+  makes a key inline, which protected nothing.
+
 ### Fixed
 
 - An error for a call whose last attempt got no response now carries the `rayId`, `credits`, `rateLimit` and

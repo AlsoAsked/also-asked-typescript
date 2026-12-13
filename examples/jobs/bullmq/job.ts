@@ -29,7 +29,6 @@ async function enqueue(queue: Queue<SearchJob>, terms: readonly string[]): Promi
 export { enqueue, runSearch, Worker };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  // The example scenario answers this one direct call.
   const idempotencyKey = AlsoAskedClient.fromEnv().newIdempotencyKey();
   console.log(await runSearch({ terms: ['When to plant out broad beans?'], idempotencyKey }));
 }

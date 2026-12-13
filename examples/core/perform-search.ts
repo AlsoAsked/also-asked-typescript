@@ -12,7 +12,6 @@ const search = await client.performSearch(
     fresh: false,
     notifyWebhooks: true,
     coordinates: { latitude: 51.5072, longitude: -0.1276 },
-    idempotencyKey: client.newIdempotencyKey(),
   },
 );
 
