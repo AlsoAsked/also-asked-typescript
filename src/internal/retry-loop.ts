@@ -35,7 +35,9 @@ export class RetryLoop {
     const exchange = new Exchange(spec);
     let outcome: Outcome | null = null;
     while (outcome === null) {
-      this.#raiseIfBounded(exchange);
+      // A sleep that returned late, past the bound, ends the call with the 429 it was waiting out.
+      const { lastReply } = exchange;
+      this.#raiseIfBounded(exchange, lastReply?.status === 429 ? lastReply : null);
       spec.signal?.throwIfAborted();
       exchange.attemptNumber += 1;
       const sent = await this.#transport.attempt(exchange);

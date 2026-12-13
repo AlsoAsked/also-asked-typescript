@@ -66,6 +66,29 @@ describe('limits on time', () => {
       searchId: SEARCH.id,
     });
   });
+
+  it('raises the 429 when its sleep returns late past the wait timeout', async () => {
+    const { client, requests } = scripted(
+      [
+        {
+          status: 429,
+          body: { status: 'rate_limit_exceeded', message: 'slow down' },
+          headers: { 'retry-after': '10' },
+        },
+      ],
+      {},
+      (clock) => ({
+        random: () => 0.5,
+        sleep: async (ms, signal) => {
+          await clock.sleep(ms + 5, signal);
+        },
+      }),
+    );
+    await expect(client.performSearch('x', { waitTimeout: 10_502 })).rejects.toBeInstanceOf(
+      RateLimitError,
+    );
+    expect(requests).toHaveLength(1);
+  });
 });
 
 describe('cancellation', () => {

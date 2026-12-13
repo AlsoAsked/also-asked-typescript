@@ -18,7 +18,10 @@ export class VirtualClock {
   #timers: Timer[] = [];
   #nextId = 1;
 
-  constructor(startSeconds: number, serverOffsetSeconds: number) {
+  readonly sleepOverrun: number;
+
+  constructor(startSeconds: number, serverOffsetSeconds: number, sleepOverrunSeconds = 0) {
+    this.sleepOverrun = sleepOverrunSeconds * 1000;
     this.wall = startSeconds * 1000;
     this.serverOffset = serverOffsetSeconds * 1000;
   }
@@ -65,7 +68,7 @@ export class VirtualClock {
   async sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
     const wait = Math.max(0, ms);
     this.sleeps.push(wait);
-    this.advance(wait, signal);
+    this.advance(wait > 0 ? wait + this.sleepOverrun : wait, signal);
     await Promise.resolve();
     if (signal?.aborted === true) {
       throw signal.reason as Error;

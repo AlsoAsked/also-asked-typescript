@@ -38,6 +38,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
   `APIConnectionError` after a `500` or a `429`, a `SearchOutcomeUnknownError` after a `500` then a lost response, and
   the `SearchWaitTimeoutError` of a wait that ends after an answered attempt. They come from that one response, so a
   field it lacks stays `undefined` even when an earlier response had it.
+- A call whose wait timeout passes while a `429`'s sleep returns late now raises that `RateLimitError` instead of an
+  `APITimeoutError`.
 
 ## [1.0.1] - 2026-12-12
 

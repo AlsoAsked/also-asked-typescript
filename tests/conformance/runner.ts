@@ -781,6 +781,7 @@ async function openSetup(
   const clock = new VirtualClock(
     clockSpec.start === undefined ? DEFAULT_CLOCK_START : parseTime(String(clockSpec.start)),
     Number(clockSpec.serverOffset ?? 0),
+    Number(clockSpec.sleepOverrun ?? 0),
   );
   let placeholders = IN_PROCESS_PLACEHOLDERS;
   let sessionId: string | undefined;
