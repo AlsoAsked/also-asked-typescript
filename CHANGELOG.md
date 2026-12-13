@@ -16,6 +16,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Fixed
 
+- After a lost response, `performSearch` and `startSearch` raise `SearchOutcomeUnknownError` for a typed error body
+  on a status that doesn't carry it. Only a `400` `invalid_body`, a `402` `insufficient_credits` and a typed `422`
+  prove that no search exists; an `invalid_body` on a `503` or an `insufficient_credits` on a `404` used to look
+  like proof and hide the key you need to resend.
 - An `X-RateLimit-Limit`, `X-RateLimit-Remaining` or `X-AlsoAsked-Credits` header above 2^53 - 1, or an
   `X-RateLimit-Reset` after 9999-12-31T23:59:59Z, now counts as missing, so `meta.rateLimit` or `meta.credits` is
   absent. An out-of-range reset gave an `Invalid Date` in `resetAt` before, and `X-AlsoAsked-Credits` no longer

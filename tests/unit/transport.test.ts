@@ -160,6 +160,28 @@ describe('responses', () => {
     expect(error).toMatchObject({ requestId: 'req_1', rayId: 'ray-1', credits: 995 });
   });
 
+  it('lets a typed body prove that no search exists only on its own status', async () => {
+    const cases: readonly [number, string, boolean][] = [
+      [400, 'invalid_body', false],
+      [402, 'insufficient_credits', false],
+      [422, 'validation', false],
+      [503, 'invalid_body', true],
+      [404, 'insufficient_credits', true],
+      [400, 'insufficient_credits', true],
+    ];
+    for (const [status, type, unknown] of cases) {
+      for (const call of ['startSearch', 'performSearch'] as const) {
+        const { client } = scripted([{ fault: 'reset' }, { status, body: { status: type } }], {
+          maxRetries: 1,
+        });
+        const error = await client[call]('x').catch((caught: unknown) => caught);
+        expect(error instanceof SearchOutcomeUnknownError, `${call} ${status} ${type}`).toBe(
+          unknown,
+        );
+      }
+    }
+  });
+
   it("gives a wait timeout after an answered poll attempt that poll's metadata", async () => {
     const { client } = scripted([
       { status: 500, body: { status: 'internal_server' }, headers: ANSWERED },

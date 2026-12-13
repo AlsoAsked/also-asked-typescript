@@ -36,11 +36,11 @@ import { isRetryableServerStatus } from './policy.ts';
 import { parseRetryAfter, type Reply, responseMeta } from './reply.ts';
 import type { FailedSent } from './transport.ts';
 
-const PROVES_NO_SEARCH: ReadonlySet<string> = new Set([
-  'invalid_body',
-  'insufficient_credits',
-  'validation',
-  'idempotency_key_mismatch',
+/** The typed bodies that prove no search exists under the key, each only on its own status. */
+const PROVES_NO_SEARCH: ReadonlyMap<number, ReadonlySet<string>> = new Map([
+  [400, new Set(['invalid_body'])],
+  [402, new Set(['insufficient_credits'])],
+  [422, new Set(['validation', 'idempotency_key_mismatch'])],
 ]);
 const UNKNOWN_ENDPOINT_HINT = ` Check that the base URL includes the API version, for example ${LIVE_BASE_URL}.`;
 
@@ -253,7 +253,10 @@ export class RequestErrors {
     } else if (error instanceof ValidationError) {
       setFields(error, { fieldErrors: decodeFieldErrors(body?.['errors']) });
     }
-    if (pending !== null && !(bodyType !== null && PROVES_NO_SEARCH.has(bodyType))) {
+    if (
+      pending !== null &&
+      !(bodyType !== null && PROVES_NO_SEARCH.get(reply.status)?.has(bodyType) === true)
+    ) {
       return this.outcomeUnknown(exchange, pending, reply, error, identity);
     }
     return error;
