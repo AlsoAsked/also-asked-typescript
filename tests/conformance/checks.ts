@@ -1,6 +1,6 @@
 /** The checks only a runner's matcher can get wrong, and the matcher for `scenarios/checker-vectors.json`. */
 import type { Json } from './corpus.ts';
-import { match } from './normalise.ts';
+import { missing } from './normalise.ts';
 
 const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
@@ -40,7 +40,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'serialisedKeeps',
   'serialisedDrops',
   'searchInputsOmit',
-  'absentFields',
+  'match',
 ]);
 
 function compare(
@@ -96,11 +96,11 @@ function compare(
       return (wanted as string[]).some((name) => name in serialised)
         ? 'the serialised error still holds a field'
         : null;
-    case 'absentFields':
-      // The runner's own matcher decides: `$absent` matches a missing key and a null, and fails a value.
-      return (wanted as string[]).some((name) => !match(actual.object?.[name], '$absent'))
-        ? 'a field is present, not absent'
-        : null;
+    case 'match': {
+      // The runner's own matcher decides: a nested `$absent` matches a missing key and a null, and fails a value.
+      const problems = missing(actual.value, wanted);
+      return problems.length === 0 ? null : (problems[0] ?? null);
+    }
     default:
       return (wanted as string[]).some((text) =>
         JSON.stringify(actual.searchInputs ?? {}).includes(text),

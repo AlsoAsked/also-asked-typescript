@@ -1,6 +1,6 @@
 /** Loads the conformance corpus: the manifest, expanded scenarios, webhook vectors and byte-exact bodies. */
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -95,9 +95,11 @@ export function loadVector(name: string): Json {
 /** Every webhook vector of the folder for this language, once per form the runner has (`raw` and `request`). */
 export function webhookVectorCases(): { name: string; vector: Json; form: 'raw' | 'request' }[] {
   const cases: { name: string; vector: Json; form: 'raw' | 'request' }[] = [];
-  const names = readdirSync(`${CONFORMANCE}/webhooks/vectors`)
-    .filter((name) => name.endsWith('.json'))
-    .map((name) => name.slice(0, -5))
+  const names = (
+    manifest as unknown as { vectors: { name: string; onlyFor?: readonly string[] }[] }
+  ).vectors
+    .filter((entry) => entry.onlyFor === undefined || entry.onlyFor.includes(LANGUAGE))
+    .map((entry) => entry.name)
     .sort();
   for (const name of names) {
     const vector = loadVector(name);
