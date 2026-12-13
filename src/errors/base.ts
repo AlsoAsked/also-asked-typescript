@@ -66,8 +66,8 @@ export function isAlsoAskedError(value: unknown): value is AlsoAskedError {
 }
 
 /**
- * A bad API key, an unknown key prefix, an environment that doesn't match the key, a blank webhook signing
- * key, or an option the HTTP stack can't honour. Nothing was sent.
+ * A bad API key, an unknown key prefix, an environment that doesn't match the key, an unusable base URL or option,
+ * an unusable webhook signing key, or a call on a closed client. Nothing was sent.
  *
  * @public
  */

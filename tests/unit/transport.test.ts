@@ -9,8 +9,9 @@ import {
   UnexpectedResponseError,
 } from '../../src/index.ts';
 import { Exchange, requestSpec } from '../../src/internal/call.ts';
+import { decodeSearch } from '../../src/internal/decode.ts';
 import { Reply } from '../../src/internal/reply.ts';
-import { RequestErrors } from '../../src/internal/request-errors.ts';
+import { metaOf, RequestErrors } from '../../src/internal/request-errors.ts';
 import { decodeOrUnexpected } from '../../src/internal/search-flow.ts';
 import { ACCOUNT, GZIP, listen, scripted } from './support.ts';
 
@@ -440,6 +441,71 @@ describe('what is parsed', () => {
       expect(typed).not.toHaveBeenCalled();
     } finally {
       typed.mockRestore();
+    }
+  });
+});
+
+describe('response headers and bodies', () => {
+  it('counts a repeated X-Request-Id or CF-Ray, which fetch joins with a comma, as missing', async () => {
+    const { client } = scripted([
+      { body: ACCOUNT, headers: { 'x-request-id': 'req_1, req_2', 'cf-ray': 'ray-1, ray-2' } },
+    ]);
+    const account = await client.getAccount();
+    expect(account.meta.requestId).toBeUndefined();
+    expect(account.meta.rayId).toBeUndefined();
+  });
+
+  it('reads Idempotent-Replayed as true only for a trimmed true in any ASCII case', () => {
+    const replayed = (value: string): boolean =>
+      metaOf(new Reply(200, [['Idempotent-Replayed', value]], new Uint8Array(0), 0), 'k').replayed;
+    for (const value of ['true', 'True', 'TRUE', ' \ttrue\t ']) {
+      expect(replayed(value)).toBe(true);
+    }
+    for (const value of ['1', 'yes', 'false', '', 'true, true', 'truе']) {
+      expect(replayed(value)).toBe(false);
+    }
+  });
+
+  it('raises RateLimitError for any 429, keeping the body type', async () => {
+    for (const status of ['not_found', 'too_many_requests']) {
+      const { client } = scripted([{ status: 429, body: { status, message: 'Slow down.' } }], {
+        maxRetries: 0,
+      });
+      await expect(client.getAccount()).rejects.toMatchObject({
+        name: 'RateLimitError',
+        type: status,
+        retryable: true,
+      });
+    }
+  });
+
+  it('raises UnexpectedResponseError for a 2xx body that starts with a byte order mark', async () => {
+    const { client } = scripted([
+      { body: `﻿${JSON.stringify(ACCOUNT)}`, headers: { 'content-type': 'application/json' } },
+    ]);
+    await expect(client.getAccount()).rejects.toBeInstanceOf(UnexpectedResponseError);
+  });
+
+  it('decodes a timestamp only from RFC 3339 with a zone, truncating its fraction', () => {
+    const decoded = (value: unknown): string | null =>
+      decodeSearch(
+        { id: 'x', created_at: value, cached_at: value },
+        null,
+      ).cachedAt?.toISOString() ?? null;
+    expect(decoded('2026-12-01T17:30:00+05:30')).toBe('2026-12-01T12:00:00.000Z');
+    expect(decoded('2026-11-30t23:00:00-13:00')).toBe('2026-12-01T12:00:00.000Z');
+    expect(decoded('2026-12-01T12:00:00.9999999z')).toBe('2026-12-01T12:00:00.999Z');
+    for (const value of [
+      '2026-12-01T12:00:00',
+      '2026-12-01',
+      'Tue, 01 Dec 2026 12:00:00 GMT',
+      '2026-12-01 12:00:00+00:00',
+      '2026-02-30T12:00:00Z',
+      '2026-12-01T24:00:00Z',
+      1_796_126_400,
+    ]) {
+      expect(decoded(value)).toBeNull();
+      expect(decodeSearch({ id: 'x', created_at: value }, null).createdAt.getTime()).toBe(0);
     }
   });
 });

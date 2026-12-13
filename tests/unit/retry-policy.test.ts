@@ -122,17 +122,48 @@ describe('Retry-After', () => {
     expect(parseRetryAfter(reply(headers), 0)).toBe(7000);
   });
 
-  it('is unusable with an unparsable Date header', () => {
-    const reply = new Reply(
-      429,
-      [
-        ['Date', 'not a date'],
+  it('measures against the local clock when the Date header is not a valid IMF-fixdate', () => {
+    const now = Date.parse('2026-12-01T12:00:00Z');
+    for (const date of [
+      'not a date',
+      'Tuesday, 01-Dec-26 12:00:00 GMT',
+      '2026-12-01T12:00:00Z',
+      'Wed, 01 Dec 2026 12:00:00 GMT',
+      'Tue, 01 Dec 2026 12:00:00 GMT, Tue, 01 Dec 2026 12:00:00 GMT',
+    ]) {
+      const headers: [string, string][] = [
+        ['Date', date],
         ['Retry-After', 'Tue, 01 Dec 2026 12:00:07 GMT'],
-      ],
-      new Uint8Array(0),
-      0,
-    );
-    expect(parseRetryAfter(reply, 0)).toBeNull();
+      ];
+      expect(parseRetryAfter(reply(headers), now)).toBe(7000);
+    }
+  });
+
+  it('refuses an IMF-fixdate whose weekday or date is wrong, and lenient numbers', () => {
+    for (const value of [
+      'Wed, 01 Dec 2026 12:00:07 GMT',
+      'Tue, 31 Feb 2026 12:00:00 GMT',
+      '+30',
+      '0x1e',
+      '1e1',
+      '3_0',
+      '5, 5',
+    ]) {
+      expect(parseRetryAfter(reply([['Retry-After', value]]), 0)).toBeNull();
+    }
+  });
+
+  it('clamps every delay to 365 days, whatever its length or form', () => {
+    const year = 31_536_000_000;
+    for (const value of ['9'.repeat(400), '31536001', `${'0'.repeat(30)}31536001`]) {
+      expect(parseRetryAfter(reply([['Retry-After', value]]), 0)).toBe(year);
+    }
+    expect(parseRetryAfter(reply([['Retry-After', `${'0'.repeat(30)}7`]]), 0)).toBe(7000);
+    const headers: [string, string][] = [
+      ['Date', 'Tue, 01 Dec 2026 12:00:00 GMT'],
+      ['Retry-After', 'Fri, 31 Dec 9999 23:59:59 GMT'],
+    ];
+    expect(parseRetryAfter(reply(headers), 0)).toBe(year);
   });
 
   it('is unusable when the date matches the form but is no date', () => {

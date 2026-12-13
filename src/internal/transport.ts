@@ -99,7 +99,7 @@ export class Transport {
   /** Returns the body to send and the time to headers: shortened to the wait bound, and for an async POST. */
   #prepare(exchange: Exchange): { readonly body: string | null; readonly timeout: number } {
     const { spec } = exchange;
-    const remaining = spec.waitBound?.remaining();
+    const remaining = exchange.attemptWaitBound?.remaining();
     let timeout = Math.max(
       1,
       remaining === undefined ? spec.requestTimeout : Math.min(spec.requestTimeout, remaining),
@@ -184,7 +184,7 @@ export class Transport {
     }
     let finished = false;
     while (!finished) {
-      const left = exchange.spec.waitBound?.remaining();
+      const left = exchange.attemptWaitBound?.remaining();
       const limit = Math.max(
         1,
         left === undefined

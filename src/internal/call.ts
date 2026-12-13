@@ -3,6 +3,7 @@ import type { SearchInputs } from '../options.ts';
 import type { RequestIdentity } from './messages.ts';
 import type { Bound } from './policy.ts';
 import type { Reply } from './reply.ts';
+import type { Sent } from './transport.ts';
 
 /** A successful response, its metadata and the exchange that got it. */
 export interface Outcome {
@@ -197,6 +198,11 @@ export interface RequestSpec {
   readonly signal: AbortSignal | undefined;
   /** The wait-timeout bound of a `performSearch`, `waitForSearch` or poll. */
   readonly waitBound: Bound | null;
+  /**
+   * Whether the first attempt ignores the wait bound: the first GET of `waitForSearch`, whose time to headers and
+   * body read `waitTimeout` doesn't cap. Its later attempts and sleeps are capped as usual.
+   */
+  readonly firstAttemptUnbounded: boolean;
   /** The search POST or poll this request is, or null for any other request. */
   readonly search: SearchCall | null;
   /** The search a DELETE removes, which a retried DELETE confirms with one GET. */
@@ -227,6 +233,7 @@ export function requestSpec(
     idempotencyKey: null,
     signal: undefined,
     waitBound: null,
+    firstAttemptUnbounded: false,
     search: null,
     deleteSearchId: null,
     ...defaults,
@@ -254,9 +261,19 @@ export class Exchange {
   lastResponseAt: number | null = null;
   /** The request's last response, whole or not: an error without a response of its own takes its metadata. */
   lastReply: Reply | null = null;
+  /** What the last attempt produced, the cause of an error a bound or the outcome rule raises after it. */
+  lastSent: Sent | null = null;
 
   constructor(spec: RequestSpec) {
     this.spec = spec;
+  }
+
+  /**
+   * The wait bound of the attempt about to be sent, or being sent: none for the first attempt of a request whose
+   * first attempt `waitTimeout` doesn't cap.
+   */
+  get attemptWaitBound(): Bound | null {
+    return this.spec.firstAttemptUnbounded && this.attemptNumber <= 1 ? null : this.spec.waitBound;
   }
 
   /** Whether the request is a POST, whose outcome can be unknown. */
@@ -301,12 +318,12 @@ export class Exchange {
   /** Records a response: its request and Ray IDs, and the response itself as the request's last. */
   record(reply: Reply): void {
     this.lastReply = reply;
-    const requestId = reply.header('X-Request-Id');
-    const rayId = reply.header('CF-Ray');
-    if (requestId !== null && requestId !== '') {
+    const requestId = reply.identifier('X-Request-Id');
+    const rayId = reply.identifier('CF-Ray');
+    if (requestId !== null) {
       this.requestIds.push(requestId);
     }
-    if (rayId !== null && rayId !== '') {
+    if (rayId !== null) {
       this.rayIds.push(rayId);
     }
   }

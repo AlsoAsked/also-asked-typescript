@@ -77,6 +77,7 @@ export class AlsoAskedClient {
   readonly #seams: Seams;
   readonly #errors: RequestErrors;
   readonly #loop: RetryLoop;
+  #closed = false;
 
   /**
    * Creates a client. The key is never read from the environment implicitly; use {@link AlsoAskedClient.fromEnv}
@@ -85,7 +86,8 @@ export class AlsoAskedClient {
    * @param apiKey - The API key, `aa-live-…` or `aa-sandbox-…`.
    * @param options - Client options; every one has a default.
    * @throws {@link ConfigurationError} for an empty key, a key with whitespace, control or non-ASCII
-   * characters, an unknown prefix without `baseUrl`, or an `environment` that doesn't match the key.
+   * characters, an unknown prefix without `baseUrl`, an `environment` that doesn't match the key, a `baseUrl` the
+   * SDK refuses, or a negative, `NaN` or infinite `maxRetries`, `maxRetryWait` or `requestTimeout`.
    *
    * @example
    * ```ts
@@ -141,11 +143,21 @@ export class AlsoAskedClient {
   }
 
   /**
-   * Closes what the client created, which is nothing: it uses the runtime's `fetch` and holds no connections.
-   * Optional, and the client stays usable afterwards.
+   * Closes the client: every later call raises `ConfigurationError` before sending anything. Optional, since the
+   * client uses the runtime's `fetch` (or the injected one, which it leaves open) and holds no connections.
    */
   close(): void {
-    // Nothing to release; the method exists so code written for the other SDKs ports unchanged.
+    this.#closed = true;
+  }
+
+  /** Throws the closed client's error, so a call after `close()` sends nothing. */
+  #ensureOpen(): void {
+    if (this.#closed) {
+      throw makeError(
+        ConfigurationError,
+        'The client is closed; create a new client to send requests.',
+      );
+    }
   }
 
   /**
@@ -164,6 +176,7 @@ export class AlsoAskedClient {
    * ```
    */
   async getAccount(options?: { readonly signal?: AbortSignal | undefined }): Promise<Account> {
+    this.#ensureOpen();
     const outcome = await this.#send({
       method: 'GET',
       path: '/account',
@@ -197,6 +210,7 @@ export class AlsoAskedClient {
     /** Cancels the call. */
     readonly signal?: AbortSignal | undefined;
   }): Promise<SearchPage> {
+    this.#ensureOpen();
     validateInteger('page', options?.page);
     validateInteger('count', options?.count);
     const query: string[] = [];
@@ -236,6 +250,7 @@ export class AlsoAskedClient {
     searchId: string,
     options?: { readonly signal?: AbortSignal | undefined },
   ): Promise<Search> {
+    this.#ensureOpen();
     const outcome = await this.#send({
       method: 'GET',
       path: `/search/${encodeURIComponent(validateSearchId(searchId))}`,
@@ -263,6 +278,7 @@ export class AlsoAskedClient {
     searchId: string,
     options?: { readonly signal?: AbortSignal | undefined },
   ): Promise<ResponseMeta> {
+    this.#ensureOpen();
     const valid = validateSearchId(searchId);
     const { meta } = await this.#send({
       method: 'DELETE',
@@ -291,8 +307,9 @@ export class AlsoAskedClient {
    * paying twice, call `performSearch` again with the same terms in the same order, the same options and
    * `idempotencyKey: error.idempotencyKey` before `error.retryBefore`.
    *
-   * @param terms - One term or a non-empty list, sent in order and never trimmed or de-duplicated. The server
-   * trims each term and merges terms that are then equal, so match queries by `query.term`.
+   * @param terms - One term or a non-empty list, sent in order and never trimmed or de-duplicated. Identical terms
+   * are a `ValidationError` from the server (422); it trims each term and merges only terms that have then become
+   * equal, so match queries by `query.term`.
    * @param options - The search inputs, `waitTimeout` and `signal`.
    * @returns The complete search (`success`, `no_results` or `error`).
    * @example
@@ -322,8 +339,8 @@ export class AlsoAskedClient {
    *
    * @remarks
    * Under the defaults it can block for about 2.8 minutes to the last response headers (the POST's retries, and up
-   * to 15 seconds of 409 retries), and is bounded in total by the same 20-minute default as a wait, which only a
-   * very large `maxRetries` can reach. Get the result from a webhook event or {@link AlsoAskedClient.waitForSearch}.
+   * to 15 seconds of 409 retries). It has no wait bound of its own: `maxRetries`, `maxRetryWait` and that 409 budget
+   * bound it. Get the result from a webhook event or {@link AlsoAskedClient.waitForSearch}.
    * Cancelling neither stops nor refunds the search, and a key the SDK generated is lost on cancellation unless you
    * read or supplied it: pass your own `idempotencyKey`. If it raises
    * `SearchOutcomeUnknownError`, the search may have been created and charged: to get it without paying twice,
@@ -355,7 +372,8 @@ export class AlsoAskedClient {
    *
    * @remarks
    * Sends the first GET at once, then waits 5, 10, 20 and 40 seconds between polls, each counted from the previous
-   * response, and then a minute at a time, up to `waitTimeout` (20 minutes by default).
+   * response, and then a minute at a time, up to `waitTimeout` (20 minutes by default). `waitTimeout` doesn't cap
+   * the first GET's time to headers or its body read, so a `waitTimeout` of 0 still reads the search once.
    *
    * @param searchId - The search ID.
    * @param options - `waitTimeout` and `signal`.
@@ -377,6 +395,7 @@ export class AlsoAskedClient {
       readonly signal?: AbortSignal | undefined;
     },
   ): Promise<Search> {
+    this.#ensureOpen();
     const valid = validateSearchId(searchId);
     validateSignal(options?.signal);
     const waitTimeout = validateWaitTimeout(options?.waitTimeout);
@@ -410,6 +429,7 @@ export class AlsoAskedClient {
     /** Cancels the walk. */
     readonly signal?: AbortSignal | undefined;
   }): AsyncIterableIterator<SearchSummary> {
+    this.#ensureOpen();
     const count = options?.count ?? ITERATE_SEARCHES_COUNT;
     const page = options?.page ?? 1;
     validateInteger('page', page);
@@ -462,6 +482,7 @@ export class AlsoAskedClient {
 
   /** Sends a request with the client's limits for whatever the call doesn't set. */
   async #send(input: RequestInput): ReturnType<RetryLoop['request']> {
+    this.#ensureOpen();
     validateSignal(input.signal);
     return await this.#loop.request(
       requestSpec(
@@ -484,6 +505,7 @@ export class AlsoAskedClient {
     },
     mode: 'perform' | 'start',
   ): Promise<Search> {
+    this.#ensureOpen();
     const waiting = mode === 'perform';
     rejectNullInputs(options);
     const values = validateTerms(terms);
@@ -514,7 +536,8 @@ export class AlsoAskedClient {
         asyncDecider(waitBound),
         waiting ? null : new Bound(START_SEARCH_CONFLICT_BUDGET, monotonic),
       ),
-      waitBound,
+      // `startSearch` has no wait bound: `maxRetries`, `maxRetryWait` and its 409 budget bound it.
+      waitBound: waiting ? waitBound : null,
       signal,
       requestTimeout:
         this.#config.requestTimeout ??
@@ -539,8 +562,8 @@ export class AlsoAskedClient {
     let pollIndex = 0;
     let first = pollFirstAtOnce;
     let completed: Search | null = null;
-    // A zero wait timeout still sends its one GET, which then answers to the request timeout alone.
-    let unbounded = pollFirstAtOnce && waitBound.expired();
+    // The first GET of `waitForSearch` isn't capped by `waitTimeout`, so a zero wait timeout still reads one search.
+    let firstGet = pollFirstAtOnce;
     while (completed === null) {
       let gap = 0;
       if (first) {
@@ -549,7 +572,7 @@ export class AlsoAskedClient {
         gap = POLL_GAPS[pollIndex] ?? POLL_INTERVAL;
         pollIndex += 1;
       }
-      if (!unbounded) {
+      if (!firstGet) {
         if (waitBound.expired()) {
           throw waitTimedOut(state, searchId);
         }
@@ -559,17 +582,17 @@ export class AlsoAskedClient {
           throw waitTimedOut(state, searchId);
         }
       }
-      const configured = this.#config.requestTimeout ?? REQUEST_TIMEOUT_OTHER;
       const outcome = await this.#send({
         method: 'GET',
         path: `/search/${encodeURIComponent(searchId)}`,
-        requestTimeout: unbounded ? configured : Math.min(configured, waitBound.remaining()),
+        requestTimeout: this.#config.requestTimeout ?? REQUEST_TIMEOUT_OTHER,
         search: SearchCall.pollOf(state),
         idempotencyKey: state.idempotencyKey,
-        waitBound: unbounded ? null : waitBound,
+        waitBound,
+        firstAttemptUnbounded: firstGet,
         signal,
       });
-      unbounded = false;
+      firstGet = false;
       completed = polledSearch(this.#errors, outcome, state);
     }
     return completed;

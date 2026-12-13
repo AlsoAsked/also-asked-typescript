@@ -75,16 +75,16 @@ export function validateSignal(signal: unknown): void {
  *
  * @param waitTimeout - The value in milliseconds.
  * @returns The value.
- * @throws {@link InvalidArgumentError} unless it is a number that is zero or more, and not `NaN`.
+ * @throws {@link InvalidArgumentError} unless it is a finite number that is zero or more.
  */
 export function validateWaitTimeout(waitTimeout: number | undefined): number | undefined {
   if (
     waitTimeout !== undefined &&
-    (typeof waitTimeout !== 'number' || Number.isNaN(waitTimeout) || waitTimeout < 0)
+    (typeof waitTimeout !== 'number' || !Number.isFinite(waitTimeout) || waitTimeout < 0)
   ) {
     throw invalidArgument(
       'waitTimeout',
-      'waitTimeout must be a number of milliseconds, zero or more.',
+      'waitTimeout must be a finite number of milliseconds, zero or more.',
     );
   }
   return waitTimeout;

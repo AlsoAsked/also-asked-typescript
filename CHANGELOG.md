@@ -10,12 +10,15 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 - An `UnknownEndpointError` no longer ends its message with advice about the base URL's version path of the SDK's own:
   the API's message already says to include the API version, so the sentence appeared twice.
-
 - The examples handle what a real program meets. The bulk search waits the default 20 minutes for each batch, keeps a
   batch that is still running and moves on, and sends a batch with an unknown outcome once more with the same key. The
   Next.js and Workers handlers take the caller's `Idempotency-Key` header, return the key, and answer an unknown
   outcome or their own time limit with `503`, so the caller sends the same request again. `performSearch` no longer
   makes a key inline, which protected nothing.
+- `close()` now closes the client: every later call raises `ConfigurationError` before sending anything.
+- The constructor refuses more base URLs, as written and never trimmed: one with surrounding whitespace, an empty
+  path segment, a last segment of `v1` (the message points at `/v1.1`), a non-ASCII host, a port outside 1–65535, or
+  plain `http` to a host other than `localhost`, `[::1]` and `127.x.y.z`. A `waitTimeout` must be finite.
 
 ### Fixed
 
@@ -42,6 +45,15 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
   `APITimeoutError`.
 - `waitForSearch` with a `waitTimeout` of `0` now sends one GET and returns the search if it is complete, instead of
   raising `SearchWaitTimeoutError` without a request.
+- Every `429` is now a `RateLimitError`, whatever its body's type; `type` keeps the body's own.
+- `Retry-After` is clamped to 0 … 365 days whatever its length, an HTTP date must be a valid IMF-fixdate with the
+  right weekday, and it is measured against the local clock when the response's `Date` isn't one.
+- A repeated `X-Request-Id` or `CF-Ray` header, which `fetch` joins with a comma, now counts as missing, and
+  `Idempotent-Replayed` is read as true in any ASCII case and with spaces or tabs around it.
+- A timestamp field that isn't an RFC 3339 date-time with a zone (`Z` or an offset) now decodes as missing instead
+  of being read in local time, and a response body that starts with a byte order mark is unparsable.
+- `startSearch` is no longer bounded by the 20-minute wait default, and the first GET of `waitForSearch` isn't capped
+  by `waitTimeout`. A `SearchOutcomeUnknownError` at a deadline carries the last attempt's error as its `cause`.
 
 ## [1.0.1] - 2026-12-12
 

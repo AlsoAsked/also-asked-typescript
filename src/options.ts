@@ -16,20 +16,23 @@ export interface ClientOptions {
   readonly environment?: Environment | undefined;
   /**
    * The API's base URL, origin plus version path (for example `https://alsoaskedapi.com/v1.1`). Setting it turns
-   * off the inference from the key. Plain `http` is allowed only to a loopback host.
+   * off the inference from the key. Plain `http` is allowed only to a loopback host (`localhost`, `127.x.y.z` or
+   * `[::1]`, as written). It is never trimmed: whitespace around it, a path that ends in `/v1` or has an empty
+   * segment, userinfo, a query, a fragment, a non-ASCII host or a port outside 1 to 65535 is a
+   * `ConfigurationError`.
    */
   readonly baseUrl?: string | undefined;
   /**
-   * The limit for each attempt, in milliseconds, measured to the response headers. Default 130,000 ms for a
-   * synchronous `performSearch` and 30,000 ms for everything else. On Node a value above 300,000 ms needs an
-   * injected `fetch` with a custom undici Agent.
+   * The limit for each attempt, in milliseconds, measured to the response headers; a finite number above zero.
+   * Default 130,000 ms for a synchronous `performSearch` and 30,000 ms for everything else. On Node a value above
+   * 300,000 ms needs an injected `fetch` with a custom undici Agent.
    */
   readonly requestTimeout?: number | undefined;
-  /** Retries after no response, a 5xx or a 429; `0` turns retries off. Default 2. */
+  /** Retries after no response, a 5xx or a 429; a non-negative integer, and `0` turns retries off. Default 2. */
   readonly maxRetries?: number | undefined;
   /**
-   * The longest 429 `Retry-After`, in milliseconds, the SDK sleeps for before a retry; `0` is valid. Default
-   * 60,000 ms. Under the defaults a call can block for about 2.5 minutes to the last response headers; `0` leaves
+   * The longest 429 `Retry-After`, in milliseconds, the SDK sleeps for before a retry; a finite number, and `0` is
+   * valid. Default 60,000 ms. Under the defaults a call can block for about 2.5 minutes to the last response headers; `0` leaves
    * that unchanged, because a timeout and a backoff cost as much as the sleep, and a larger value raises it (each
    * earlier attempt can take up to this plus one second).
    */

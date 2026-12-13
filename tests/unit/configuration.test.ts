@@ -47,11 +47,77 @@ describe('configuration', () => {
     }
   });
 
-  it('leaves the client usable after close', async () => {
-    const { client } = scripted([{ body: { id: 'x', credits: 1 } }]);
+  it('refuses every call after close, sending nothing', async () => {
+    const { client, requests } = scripted([{ body: { id: 'x', credits: 1 } }]);
     client.close();
     client.close();
-    expect((await client.getAccount()).credits).toBe(1);
+    const closed = expect.objectContaining({
+      name: 'ConfigurationError',
+      message: expect.stringContaining('closed'),
+    });
+    await expect(client.getAccount()).rejects.toThrow(closed);
+    await expect(client.performSearch('a')).rejects.toThrow(closed);
+    await expect(client.startSearch('a')).rejects.toThrow(closed);
+    await expect(client.waitForSearch('abc')).rejects.toThrow(closed);
+    await expect(client.getSearch('abc')).rejects.toThrow(closed);
+    await expect(client.deleteSearch('abc')).rejects.toThrow(closed);
+    await expect(client.listSearches()).rejects.toThrow(closed);
+    expect(() => client.iterateSearches()).toThrow(closed);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('refuses the base URLs the contract refuses, as written and never trimmed', () => {
+    for (const baseUrl of [
+      'https://api.example.test/v1',
+      'https://api.example.test/v1/',
+      'https://api.example.test/gateway/v1',
+      'https://api.example.test//v1.1',
+      'https://api.example.test/v1.1//',
+      'https://api.example.test/v1.1?',
+      'https://api.example.test/v1.1#',
+      'https://ex\u00e4mple.test/v1.1',
+      'https://api.example.test:0/v1.1',
+      'https://api.example.test:65536/v1.1',
+      ' https://api.example.test/v1.1',
+      'https://api.example.test/v1.1 ',
+      'https://api.example.test/v1.1\n',
+      'http://127.1/v1.1',
+      'http://[::ffff:127.0.0.1]/v1.1',
+      'http://0.0.0.0/v1.1',
+    ]) {
+      expect(() => new AlsoAskedClient('aa-sandbox-unit0000', { baseUrl })).toThrow(
+        ConfigurationError,
+      );
+    }
+    expect(
+      () => new AlsoAskedClient('aa-sandbox-unit0000', { baseUrl: 'https://x.test/v1' }),
+    ).toThrow('Use /v1.1 instead');
+    for (const baseUrl of [
+      'https://xn--exmple-cua.test/v1.1',
+      'https://api.example.test:65535/v1.1',
+      'https://api.example.test/v1/gateway/v1.1',
+      'http://localhost/v1.1',
+      'http://127.8.9.10:8080/v1.1',
+      'http://[::1]:8080/v1.1/',
+    ]) {
+      expect(() => new AlsoAskedClient('aa-sandbox-unit0000', { baseUrl })).not.toThrow();
+    }
+  });
+
+  it('refuses a negative, NaN or infinite retry option or duration', () => {
+    for (const options of [
+      { maxRetries: -1 },
+      { maxRetryWait: -1 },
+      { maxRetryWait: Number.NaN },
+      { maxRetryWait: Number.POSITIVE_INFINITY },
+      { requestTimeout: Number.NaN },
+      { requestTimeout: Number.POSITIVE_INFINITY },
+    ]) {
+      expect(() => new AlsoAskedClient('aa-sandbox-unit0000', options)).toThrow(ConfigurationError);
+    }
+    expect(
+      () => new AlsoAskedClient('aa-sandbox-unit0000', { maxRetries: 0, maxRetryWait: 0 }),
+    ).not.toThrow();
   });
 
   describe('from the environment', () => {

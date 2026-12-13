@@ -6,8 +6,9 @@ import { brand } from './brand.ts';
  * The API answered with an error response.
  *
  * @remarks
- * Specific subclasses are chosen only by the error type, the body's `status` field when it is a string. A
- * response with no type or an unknown type is an `APIError` carrying the HTTP status.
+ * Specific subclasses are chosen only by the error type, the body's `status` field when it is a string, except
+ * that every 429 is a {@link RateLimitError}. Any other response with no type or an unknown type is an `APIError`
+ * carrying the HTTP status.
  *
  * @public
  */
@@ -141,7 +142,8 @@ export class IdempotencyKeyMismatchError extends APIError {
 }
 
 /**
- * `rate_limit_exceeded`, or any 429.
+ * Any 429, whatever its body's type (`rate_limit_exceeded`, none, an unknown one or another known one); `type`
+ * keeps the body's own.
  *
  * @public
  */

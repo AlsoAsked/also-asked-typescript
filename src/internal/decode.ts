@@ -56,12 +56,59 @@ export function asList(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? (value as readonly unknown[]) : [];
 }
 
+const RFC3339 =
+  /^(?<year>[0-9]{4})-(?<month>[0-9]{2})-(?<day>[0-9]{2})[Tt](?<hour>[0-9]{2}):(?<minute>[0-9]{2}):(?<second>[0-9]{2})(?:\.(?<fraction>[0-9]+))?(?:[Zz]|(?<sign>[+-])(?<offsetHours>[0-9]{2}):(?<offsetMinutes>[0-9]{2}))$/u;
+const MINUTES_PER_DAY = 1440;
+const MILLISECONDS_PER_MINUTE = 60_000;
+
+/**
+ * Reads a wire timestamp: only an RFC 3339 date-time with `Z` or a numeric offset that names a real date and
+ * time, converted to UTC with its fraction truncated to milliseconds (CONTRACT.md, "Responses"). `Date.parse`
+ * would read a zone-less value as local time and accept a date alone, so the form is matched first.
+ *
+ * @param value - The wire value.
+ * @returns The time, or null for anything else, which decodes as if the field were missing.
+ */
 function asDate(value: unknown): Date | null {
-  if (typeof value !== 'string') {
+  const parts = typeof value === 'string' ? RFC3339.exec(value)?.groups : undefined;
+  if (parts === undefined) {
     return null;
   }
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = [
+    parts['year'],
+    parts['month'],
+    parts['day'],
+    parts['hour'],
+    parts['minute'],
+    parts['second'],
+  ].map(Number);
+  const millis = Number((parts['fraction'] ?? '').slice(0, 3).padEnd(3, '0'));
+  const sign = parts['sign'];
+  const offsetMinutes =
+    sign === undefined
+      ? 0
+      : (sign === '-' ? -1 : 1) *
+        (Number(parts['offsetHours']) * 60 + Number(parts['offsetMinutes']));
+  if (
+    year < 1 ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59 ||
+    Math.abs(offsetMinutes) >= MINUTES_PER_DAY
+  ) {
+    return null;
+  }
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, millis);
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return new Date(date.getTime() - offsetMinutes * MILLISECONDS_PER_MINUTE);
 }
 
 function decodeResult(wire: unknown): Result {
@@ -225,7 +272,11 @@ export function parseJson(body: Uint8Array): unknown {
     throw new DecodeError('empty body');
   }
   try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)) as unknown;
+    // `ignoreBOM` keeps a leading byte order mark, which then fails the parse: a body that starts with one isn't
+    // JSON text (CONTRACT.md, "Responses" and "Webhooks").
+    return JSON.parse(
+      new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body),
+    ) as unknown;
   } catch (error) {
     throw new DecodeError(
       `body isn't JSON: ${error instanceof Error ? error.message : 'invalid'}`,

@@ -44,7 +44,16 @@ const PROVES_NO_SEARCH: ReadonlyMap<number, ReadonlySet<string>> = new Map([
  * @returns The metadata.
  */
 export function metaOf(reply: Reply, key: string | null): ResponseMeta {
-  return responseMeta(reply, key ?? undefined, reply.header('Idempotent-Replayed') === 'true');
+  return responseMeta(reply, key ?? undefined, isReplayed(reply.header('Idempotent-Replayed')));
+}
+
+/**
+ * Whether an `Idempotent-Replayed` value means a replay: `true`, trimmed of spaces and tabs, compared ASCII
+ * case-insensitively. Anything else, or no header, is not a replay.
+ */
+function isReplayed(value: string | null): boolean {
+  const trimmed = value?.replace(/^[ \t]+|[ \t]+$/gu, '') ?? '';
+  return trimmed.replace(/[A-Z]/gu, (letter) => letter.toLowerCase()) === 'true';
 }
 
 function contentTypeOf(reply: Reply): string | null {
@@ -70,7 +79,8 @@ function untypedMessage(
           ? String(body['error_code'])
           : 'unknown';
       const ray =
-        reply.header('CF-Ray') ?? (typeof body['ray_id'] === 'string' ? body['ray_id'] : 'unknown');
+        reply.identifier('CF-Ray') ??
+        (typeof body['ray_id'] === 'string' ? body['ray_id'] : 'unknown');
       if (status === 429 && retryAfter !== null) {
         return `Cloudflare returned error ${code} (${text}). Ray ID ${ray}. Retry after ${seconds(retryAfter)} seconds.`;
       }
@@ -141,14 +151,19 @@ function classifyResponse(
       ? { errorClass: RateLimitError, retryable: true, typedMessage: null }
       : { errorClass: APIError, retryable, typedMessage: null };
   }
+  const raw = body?.['message'];
+  const typedMessage = typeof raw === 'string' ? raw : null;
+  // Every 429 is a rate limit, whatever its type; the error's `type` keeps the body's own.
+  if (reply.status === 429) {
+    return { errorClass: RateLimitError, retryable: true, typedMessage };
+  }
   const errorClass = TYPED_ERRORS.get(bodyType) ?? APIError;
   if (bodyType === 'rate_limit_exceeded' || bodyType === 'internal_server') {
     retryable = true;
   } else if (errorClass !== APIError) {
     retryable = false;
   }
-  const raw = body?.['message'];
-  return { errorClass, retryable, typedMessage: typeof raw === 'string' ? raw : null };
+  return { errorClass, retryable, typedMessage };
 }
 
 /**
@@ -199,14 +214,31 @@ export class RequestErrors {
    * @returns The error to throw; an outcome-unknown error when an earlier attempt was ambiguous.
    */
   errorFor(reply: Reply, exchange: Exchange): Error {
+    const pending = exchange.ambiguousPost;
+    const { error, identity } = this.#responseError(reply, exchange);
+    const { type: bodyType } = reply.typed;
+    if (
+      pending !== null &&
+      (reply.isRedirect ||
+        !(bodyType !== null && PROVES_NO_SEARCH.get(reply.status)?.has(bodyType) === true))
+    ) {
+      return this.outcomeUnknown(exchange, pending, reply, error, identity);
+    }
+    return error;
+  }
+
+  /**
+   * Builds the error a response that isn't a success gives on its own, before the outcome rule of a search POST:
+   * the redirect error of a 3xx, or the typed or untyped API error.
+   */
+  #responseError(
+    reply: Reply,
+    exchange: Exchange,
+  ): { readonly error: Error; readonly identity: RequestIdentity } {
     const { spec } = exchange;
     let identity = exchange.identity();
-    const pending = exchange.ambiguousPost;
     if (reply.isRedirect) {
-      const redirect = this.unexpected(reply, exchange, { identity });
-      return pending === null
-        ? redirect
-        : this.outcomeUnknown(exchange, pending, reply, redirect, identity);
+      return { error: this.unexpected(reply, exchange, { identity }), identity };
     }
     const { type: bodyType, object: body } = reply.typed;
     const retryAfter = this.retryAfter(reply);
@@ -242,13 +274,21 @@ export class RequestErrors {
     } else if (error instanceof ValidationError) {
       setFields(error, { fieldErrors: decodeFieldErrors(body?.['errors']) });
     }
-    if (
-      pending !== null &&
-      !(bodyType !== null && PROVES_NO_SEARCH.get(reply.status)?.has(bodyType) === true)
-    ) {
-      return this.outcomeUnknown(exchange, pending, reply, error, identity);
+    return { error, identity };
+  }
+
+  /**
+   * The error the last attempt of a request ended with on its own: the response's error, or the connection or
+   * timeout error of an attempt that got no whole response. It is the cause of an outcome-unknown error that a
+   * bound raises after that attempt; undefined before any attempt.
+   */
+  #lastAttemptError(exchange: Exchange): Error | undefined {
+    const sent = exchange.lastSent;
+    if (sent?.kind === 'whole') {
+      return sent.reply.status >= 300 ? this.#responseError(sent.reply, exchange).error : undefined;
     }
-    return error;
+    // Every request makes an attempt before a bound can end it, so `sent` is null only for a caller's own misuse.
+    return sent === null ? undefined : this.#connectionError(exchange, sent);
   }
 
   /**
@@ -320,7 +360,7 @@ export class RequestErrors {
     // Only a POST whose outcome is unknown can end this way; once the search ID is known, a wait ends above.
     const pending = exchange.ambiguousPost;
     if (pending !== null) {
-      return this.outcomeUnknown(exchange, pending, reply, undefined);
+      return this.outcomeUnknown(exchange, pending, reply, this.#lastAttemptError(exchange));
     }
     if (reply?.status === 429) {
       return this.errorFor(reply, exchange);
@@ -343,11 +383,18 @@ export class RequestErrors {
    * @returns A timeout or connection error; an outcome-unknown error for an ambiguous POST.
    */
   connection(exchange: Exchange, sent: FailedSent): Error {
-    const { spec } = exchange;
     const reply = sent.kind === 'partial' ? sent.reply : null;
+    const failure = this.#connectionError(exchange, sent);
+    const pending = exchange.ambiguousPost;
+    return pending === null ? failure : this.outcomeUnknown(exchange, pending, reply, failure);
+  }
+
+  /** Builds the timeout or connection error of an attempt that got no whole response, with the stack's cause. */
+  #connectionError(exchange: Exchange, sent: FailedSent): APIConnectionError {
+    const { spec } = exchange;
     // A partial response is the request's last, recorded with its arrival time.
     const { meta, retryAfter } = this.#answer(exchange, null, spec.idempotencyKey);
-    const failure = makeError(
+    return makeError(
       sent.timedOut ? APITimeoutError : APIConnectionError,
       connectionMessage(sent.timedOut, exchange.identity()),
       {
@@ -361,8 +408,6 @@ export class RequestErrors {
       },
       sent.error,
     );
-    const pending = exchange.ambiguousPost;
-    return pending === null ? failure : this.outcomeUnknown(exchange, pending, reply, failure);
   }
 
   /**

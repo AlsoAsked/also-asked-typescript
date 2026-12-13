@@ -107,6 +107,64 @@ describe('limits on time', () => {
     expect(draws).toBe(0);
   });
 
+  it('gives the first GET of waitForSearch the request timeout, not the wait timeout', async () => {
+    const limits: number[] = [];
+    const { client, requests } = scripted([{ body: RUNNING, delay: 8000 }], {}, () => ({
+      onAttempt: (timeToHeaders) => {
+        limits.push(timeToHeaders);
+      },
+    }));
+    await expect(client.waitForSearch(SEARCH.id, { waitTimeout: 5000 })).rejects.toBeInstanceOf(
+      SearchWaitTimeoutError,
+    );
+    expect(limits).toEqual([30_000]);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('gives startSearch no wait bound: a 429 within maxRetryWait is waited out past 20 minutes', async () => {
+    const { client, clock } = scripted(
+      [
+        {
+          status: 429,
+          body: { status: 'rate_limit_exceeded' },
+          headers: { 'retry-after': '1500' },
+        },
+        { body: RUNNING },
+      ],
+      { maxRetryWait: 3_600_000 },
+    );
+    await expect(client.startSearch('x')).resolves.toMatchObject({ status: 'running' });
+    expect(clock.mono).toBeGreaterThanOrEqual(1_500_000);
+  });
+
+  it('draws no jitter for an attempt whose bound has already passed, and keeps its error as the cause', async () => {
+    let draws = 0;
+    const { client } = scripted(
+      [
+        {
+          status: 409,
+          body: { status: 'idempotency_key_in_progress', message: 'busy' },
+          headers: { 'retry-after': '1' },
+          delay: 16_000,
+        },
+      ],
+      {},
+      () => ({
+        random: () => {
+          draws += 1;
+          return 0;
+        },
+      }),
+    );
+    const error = await client.startSearch('x').catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchOutcomeUnknownError);
+    expect((error as SearchOutcomeUnknownError).cause).toMatchObject({
+      name: 'APIError',
+      statusCode: 409,
+    });
+    expect(draws).toBe(0);
+  });
+
   it('sends one GET when waitForSearch has a zero wait timeout', async () => {
     const running = scripted([{ body: RUNNING }]);
     await expect(
@@ -205,8 +263,8 @@ describe('a poll after a lost POST', () => {
 });
 
 describe('waitTimeout', () => {
-  it('refuses a waitTimeout that is NaN or negative before sending anything', async () => {
-    for (const waitTimeout of [Number.NaN, -5]) {
+  it('refuses a waitTimeout that is NaN, infinite or negative before sending anything', async () => {
+    for (const waitTimeout of [Number.NaN, Number.POSITIVE_INFINITY, -5]) {
       const { client, requests } = scripted([{ body: RUNNING }]);
       await expect(client.performSearch('a', { waitTimeout })).rejects.toBeInstanceOf(
         InvalidArgumentError,

@@ -35,13 +35,17 @@ export class RetryLoop {
     const exchange = new Exchange(spec);
     let outcome: Outcome | null = null;
     while (outcome === null) {
-      // A sleep that returned late, past the bound, ends the call with the 429 it was waiting out.
+      // A sleep that returned late, past the bound, ends the call with the 429 it was waiting out. The first
+      // attempt of a request that `waitTimeout` doesn't cap goes out whatever the bound.
       const { lastReply } = exchange;
-      this.#raiseIfBounded(exchange, lastReply?.status === 429 ? lastReply : null);
+      if (!(spec.firstAttemptUnbounded && exchange.attemptNumber === 0)) {
+        this.#raiseIfBounded(exchange, lastReply?.status === 429 ? lastReply : null);
+      }
       spec.signal?.throwIfAborted();
       exchange.attemptNumber += 1;
       const sent = await this.#transport.attempt(exchange);
       exchange.lastAttemptAt = sent.sentAt;
+      exchange.lastSent = sent;
       const step = await this.#step(exchange, sent);
       if (step.kind === 'done') {
         ({ outcome } = step);
@@ -134,8 +138,14 @@ export class RetryLoop {
     if (action.conflict) {
       bounds.push(search?.conflictBound ?? null);
     }
-    const { sleep, cut } = boundedDelay(action.delay(), bounds);
-    await this.#seams.sleep(sleep, spec.signal);
+    // An attempt that a cancel or a passed bound has already ended draws no jitter; a sleep that starts does,
+    // even when a bound then cuts it.
+    spec.signal?.throwIfAborted();
+    const ended = bounds.some((bound) => bound?.expired() === true);
+    const { sleep, cut } = ended ? { sleep: 0, cut: true } : boundedDelay(action.delay(), bounds);
+    if (!ended) {
+      await this.#seams.sleep(sleep, spec.signal);
+    }
     if (cut) {
       if (action.conflict) {
         search?.state.exhaustConflictBudget();
