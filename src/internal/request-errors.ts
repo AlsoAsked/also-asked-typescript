@@ -280,7 +280,12 @@ export class RequestErrors {
     const identity = detail.identity ?? exchange.identity();
     const message = reply.isRedirect
       ? redirectMessage(reply.header('Location'), identity)
-      : decodeFailureMessage(reply.status, identity, detail.resendKey ?? null);
+      : decodeFailureMessage(
+          reply.status,
+          identity,
+          detail.resendKey ?? null,
+          reply.undecodedEncoding,
+        );
     return unexpectedResponseError(message, {
       status: reply.status,
       identity,

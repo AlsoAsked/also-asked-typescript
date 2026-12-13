@@ -53,6 +53,9 @@ export function decodeOrUnexpected<T>(
   resendKey: string | null = null,
 ): T {
   try {
+    if (reply.undecodedEncoding !== null) {
+      throw new DecodeError('the body has a Content-Encoding the stack did not decode');
+    }
     return decode(parseJson(reply.body));
   } catch (error) {
     if (error instanceof DecodeError) {

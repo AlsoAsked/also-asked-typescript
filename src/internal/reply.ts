@@ -5,6 +5,16 @@ const DIGITS = /^[0-9]+$/u;
 const HTTP_DATE =
   /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$/u;
 
+/** The `Content-Encoding` names `fetch` decodes before the SDK reads the body. */
+const DECODED_ENCODINGS: ReadonlySet<string> = new Set([
+  'identity',
+  'gzip',
+  'x-gzip',
+  'deflate',
+  'br',
+  'zstd',
+]);
+
 /** One HTTP response, with its body read. */
 export class Reply {
   readonly status: number;
@@ -34,6 +44,19 @@ export class Reply {
   /** Whether the status is a 3xx, which the SDK never follows. */
   get isRedirect(): boolean {
     return this.status >= 300 && this.status < 400;
+  }
+
+  /**
+   * The `Content-Encoding` of a 2xx the stack left undecoded, or null: `fetch` decodes only the names in
+   * {@link DECODED_ENCODINGS}, so any other token means the body is still encoded.
+   */
+  get undecodedEncoding(): string | null {
+    const value = this.header('Content-Encoding');
+    if (this.status < 200 || this.status >= 300 || value === null) {
+      return null;
+    }
+    const tokens = value.split(',').map((token) => token.trim().toLowerCase());
+    return tokens.every((token) => DECODED_ENCODINGS.has(token)) ? null : value.trim();
   }
 
   /** Returns the first value of a header, matched case-insensitively. */

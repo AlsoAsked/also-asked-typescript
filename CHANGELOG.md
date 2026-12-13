@@ -16,6 +16,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Fixed
 
+- A `2xx` response with a `Content-Encoding` the runtime's `fetch` doesn't decode (anything but `gzip`, `deflate`,
+  `br` or `zstd`) now raises `UnexpectedResponseError`, which names the encoding, whatever the body holds.
 - An error for a call whose last attempt got no response now carries the `rayId`, `credits`, `rateLimit` and
   `retryAfter` of the request's last response, as the contract says, instead of `undefined`: an `APITimeoutError` or
   `APIConnectionError` after a `500` or a `429`, a `SearchOutcomeUnknownError` after a `500` then a lost response, and

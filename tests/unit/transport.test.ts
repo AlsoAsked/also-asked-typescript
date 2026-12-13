@@ -51,6 +51,19 @@ describe('responses', () => {
     await expect(client.getAccount()).rejects.toBeInstanceOf(UnexpectedResponseError);
   });
 
+  it('raises UnexpectedResponseError for a 2xx whose Content-Encoding the stack left undecoded', async () => {
+    const { client, requests } = scripted([
+      { body: ACCOUNT, headers: { 'content-encoding': 'x-unknown' } },
+    ]);
+    await expect(client.getAccount()).rejects.toThrow(
+      expect.objectContaining({
+        name: 'UnexpectedResponseError',
+        message: expect.stringContaining('x-unknown'),
+      }),
+    );
+    expect(requests).toHaveLength(1);
+  });
+
   it('retries a 5xx, then raises an APIError that says it is retryable', async () => {
     const { client, requests } = scripted([{ status: 503, body: 'down' }], { maxRetries: 1 });
     await expect(client.getAccount()).rejects.toMatchObject({ retryable: true, attempts: 2 });

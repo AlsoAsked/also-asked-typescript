@@ -147,9 +147,14 @@ export function decodeFailureMessage(
   status: number,
   identity: RequestIdentity,
   resendKey: string | null,
+  encoding: string | null = null,
 ): string {
+  const body =
+    encoding === null
+      ? "a body that doesn't decode"
+      : `a body with Content-Encoding ${encoding}, which can't be decoded`;
   if (resendKey !== null) {
-    return `POST /search returned ${String(status)} with a body that doesn't decode, after an attempt whose outcome was unknown. The search may have been created and charged. To get it without paying twice, call ${performWithKey(resendKey)} again within ${String(IDEMPOTENCY_KEY_RETENTION / MILLISECONDS_PER_HOUR)} hours of the first attempt, with the same terms in the same order and the same options.${requestSuffix(identity)}`;
+    return `POST /search returned ${String(status)} with ${body}, after an attempt whose outcome was unknown. The search may have been created and charged. To get it without paying twice, call ${performWithKey(resendKey)} again within ${String(IDEMPOTENCY_KEY_RETENTION / MILLISECONDS_PER_HOUR)} hours of the first attempt, with the same terms in the same order and the same options.${requestSuffix(identity)}`;
   }
-  return `The AlsoAsked API returned HTTP ${String(status)} with a body that doesn't decode.${requestSuffix(identity)}`;
+  return `The AlsoAsked API returned HTTP ${String(status)} with ${body}.${requestSuffix(identity)}`;
 }
