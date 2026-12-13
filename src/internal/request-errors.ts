@@ -1,10 +1,4 @@
-import {
-  APIError,
-  MethodNotAllowedError,
-  RateLimitError,
-  UnknownEndpointError,
-  ValidationError,
-} from '../errors/api.ts';
+import { APIError, MethodNotAllowedError, RateLimitError, ValidationError } from '../errors/api.ts';
 import type { SearchOutcomeUnknownError } from '../errors/search.ts';
 import {
   APIConnectionError,
@@ -14,7 +8,6 @@ import {
 import type { ResponseMeta } from '../models.ts';
 import type { Exchange, PendingPost } from './call.ts';
 import { decodeFieldErrors } from './decode.ts';
-import { LIVE_BASE_URL } from './defaults.ts';
 import {
   metaFields,
   outcomeUnknownError,
@@ -42,7 +35,6 @@ const PROVES_NO_SEARCH: ReadonlyMap<number, ReadonlySet<string>> = new Map([
   [402, new Set(['insufficient_credits'])],
   [422, new Set(['validation', 'idempotency_key_mismatch'])],
 ]);
-const UNKNOWN_ENDPOINT_HINT = ` Check that the base URL includes the API version, for example ${LIVE_BASE_URL}.`;
 
 /**
  * Returns the response's metadata, with the search's key and whether the server replayed it.
@@ -120,9 +112,6 @@ function trailingHint(
   body: Readonly<Record<string, unknown>> | null,
   retryAfter: number | null,
 ): string {
-  if (errorClass === UnknownEndpointError) {
-    return UNKNOWN_ENDPOINT_HINT;
-  }
   if (
     errorClass !== RateLimitError ||
     (typedMessage === null && statesWait(reply, body, retryAfter))

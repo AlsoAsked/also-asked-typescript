@@ -8,6 +8,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Changed
 
+- An `UnknownEndpointError` no longer ends its message with advice about the base URL's version path of the SDK's own:
+  the API's message already says to include the API version, so the sentence appeared twice.
+
 - The examples handle what a real program meets. The bulk search waits the default 20 minutes for each batch, keeps a
   batch that is still running and moves on, and sends a batch with an unknown outcome once more with the same key. The
   Next.js and Workers handlers take the caller's `Idempotency-Key` header, return the key, and answer an unknown

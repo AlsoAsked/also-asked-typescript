@@ -93,6 +93,16 @@ describe('responses', () => {
     expect(edge.meta.rateLimit?.resetAt.toISOString()).toBe('9999-12-31T23:59:59.000Z');
   });
 
+  it('gives an unknown-endpoint error the API message with no advice of its own', async () => {
+    const message =
+      'The AlsoAsked API has no endpoint at this path. Check that the URL includes the API version.';
+    const { client } = scripted([{ status: 404, body: { status: 'unknown_endpoint', message } }]);
+    const error = (await client.getAccount().catch((caught: unknown) => caught)) as Error;
+    expect(error.name).toBe('UnknownEndpointError');
+    expect(error.message).toContain(message);
+    expect(error.message).not.toContain('base URL');
+  });
+
   it('retries a 5xx, then raises an APIError that says it is retryable', async () => {
     const { client, requests } = scripted([{ status: 503, body: 'down' }], { maxRetries: 1 });
     await expect(client.getAccount()).rejects.toMatchObject({ retryable: true, attempts: 2 });
