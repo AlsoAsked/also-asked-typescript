@@ -12,7 +12,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
   `searchId`) now has `retryable` `false` whatever its class, because calling `performSearch` again would create and
   charge a second search. Its message says so after the class's message: "Search … was created. To keep waiting for
   it, call `waitForSearch("…")`; don't perform it again." The class, `statusCode` and `type` are unchanged, and
-  `waitForSearch` and every other call keep the class's own `retryable`.
+  `waitForSearch` and every other call keep the class's own `retryable`. A `NotFoundError` (the search is gone) keeps
+  its own message without that sentence.
 - An `UnknownEndpointError` no longer ends its message with advice about the base URL's version path of the SDK's own:
   the API's message already says to include the API version, so the sentence appeared twice.
 - The examples handle what a real program meets. The bulk search waits the default 20 minutes for each batch, keeps a

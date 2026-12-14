@@ -1,4 +1,10 @@
-import { APIError, MethodNotAllowedError, RateLimitError, ValidationError } from '../errors/api.ts';
+import {
+  APIError,
+  MethodNotAllowedError,
+  NotFoundError,
+  RateLimitError,
+  ValidationError,
+} from '../errors/api.ts';
 import type { SearchOutcomeUnknownError } from '../errors/search.ts';
 import {
   APIConnectionError,
@@ -255,7 +261,8 @@ export class RequestErrors {
     const message =
       (classified.typedMessage ?? untypedMessage(reply, body, retryAfter)) +
       trailingHint(classified.errorClass, classified.typedMessage, reply, body, retryAfter) +
-      searchKnownSuffix(performedId) +
+      // A typed `not_found` means the search is gone, so advice to wait for it would only 404 again.
+      searchKnownSuffix(classified.errorClass === NotFoundError ? null : performedId) +
       requestSuffix(identity);
     exchange.searchState?.rememberResponse(meta, identity);
     const error = makeError(classified.errorClass, message, {

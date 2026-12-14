@@ -309,7 +309,8 @@ export class AlsoAskedClient {
    *
    * Once the search exists, an error from a poll (a `ServerError`, `RateLimitError`, `APIConnectionError` or any
    * other) has `searchId`, `retryable` false and a message that says so: the search was created and charged, so call
-   * {@link AlsoAskedClient.waitForSearch} with its ID and don't perform it again. The same failure from
+   * {@link AlsoAskedClient.waitForSearch} with its ID and don't perform it again. A `NotFoundError` has the same
+   * `retryable` but keeps its own message, since the search is gone. The same failure from
    * `waitForSearch` keeps the class's own `retryable`.
    *
    * @param terms - One term or a non-empty list, sent in order and never trimmed or de-duplicated. Identical terms

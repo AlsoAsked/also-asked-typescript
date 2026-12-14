@@ -266,6 +266,17 @@ describe('a poll after a lost POST', () => {
     const waited = await wait.client.waitForSearch(SEARCH.id).catch((caught: unknown) => caught);
     expect(waited).toMatchObject({ retryable: true });
     expect((waited as ServerError).message).not.toContain('was created');
+    const gone = { status: 404, body: { status: 'not_found', message: 'gone' } };
+    const missing = scripted([started, gone], { maxRetries: 0 });
+    const notFound = await missing.client
+      .performSearch(['a', 'b'])
+      .catch((caught: unknown) => caught);
+    expect(notFound).toBeInstanceOf(NotFoundError);
+    expect(notFound).toMatchObject({ retryable: false, searchId: SEARCH.id });
+    expect((notFound as NotFoundError).message).not.toContain('was created');
+    const untyped = scripted([started, { status: 404, body: 'gone' }], { maxRetries: 0 });
+    const plain = await untyped.client.performSearch(['a', 'b']).catch((caught: unknown) => caught);
+    expect((plain as APIError).message).toContain('was created');
   });
 
   it('ends a wait on the known search with SearchWaitTimeoutError', async () => {
