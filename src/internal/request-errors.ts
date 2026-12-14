@@ -24,6 +24,7 @@ import {
   type RequestIdentity,
   redirectMessage,
   requestSuffix,
+  searchKnownSuffix,
 } from './messages.ts';
 import { isRetryableServerStatus } from './policy.ts';
 import { parseRetryAfter, type Reply, responseMeta } from './reply.ts';
@@ -250,9 +251,11 @@ export class RequestErrors {
       }
     }
     const classified = classifyResponse(reply, bodyType, body);
+    const performedId = exchange.performedSearchId;
     const message =
       (classified.typedMessage ?? untypedMessage(reply, body, retryAfter)) +
       trailingHint(classified.errorClass, classified.typedMessage, reply, body, retryAfter) +
+      searchKnownSuffix(performedId) +
       requestSuffix(identity);
     exchange.searchState?.rememberResponse(meta, identity);
     const error = makeError(classified.errorClass, message, {
@@ -264,7 +267,7 @@ export class RequestErrors {
       idempotencyKey: spec.idempotencyKey ?? undefined,
       contentType: bodyType === null ? (contentTypeOf(reply) ?? undefined) : undefined,
       bodyExcerpt: bodyType === null ? bodyExcerpt(reply.body) : undefined,
-      retryable: classified.retryable,
+      retryable: classified.retryable && performedId === null,
       retryAfter: retryAfter ?? undefined,
       ...metaFields(meta, identity.requestIds),
       searchId: exchange.searchId ?? undefined,
@@ -310,13 +313,15 @@ export class RequestErrors {
   ): UnexpectedResponseError {
     const { spec } = exchange;
     const identity = detail.identity ?? exchange.identity();
+    const performedId = exchange.performedSearchId;
     const message = reply.isRedirect
-      ? redirectMessage(reply.header('Location'), identity)
+      ? redirectMessage(reply.header('Location'), identity, performedId)
       : decodeFailureMessage(
           reply.status,
           identity,
           detail.resendKey ?? null,
           reply.undecodedEncoding,
+          performedId,
         );
     return unexpectedResponseError(message, {
       status: reply.status,
@@ -329,6 +334,7 @@ export class RequestErrors {
       location: reply.header('Location'),
       retryAfter: this.retryAfter(reply),
       searchId: exchange.searchId,
+      retryable: performedId === null ? undefined : false,
       cause: detail.cause,
     });
   }
@@ -394,15 +400,17 @@ export class RequestErrors {
     const { spec } = exchange;
     // A partial response is the request's last, recorded with its arrival time.
     const { meta, retryAfter } = this.#answer(exchange, null, spec.idempotencyKey);
+    const performedId = exchange.performedSearchId;
     return makeError(
       sent.timedOut ? APITimeoutError : APIConnectionError,
-      connectionMessage(sent.timedOut, exchange.identity()),
+      connectionMessage(sent.timedOut, exchange.identity(), performedId),
       {
         requestIds: exchange.requestIds,
         rayIds: exchange.rayIds,
         attempts: exchange.attemptNumber,
         idempotencyKey: spec.idempotencyKey ?? undefined,
         searchId: exchange.searchId ?? undefined,
+        retryable: performedId === null ? undefined : false,
         ...metaFields(meta, exchange.requestIds),
         retryAfter: retryAfter ?? undefined,
       },

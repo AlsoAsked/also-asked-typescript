@@ -8,6 +8,11 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Changed
 
+- An error `performSearch` raises once the search exists (a poll failed after the POST's `2xx`; the error has
+  `searchId`) now has `retryable` `false` whatever its class, because calling `performSearch` again would create and
+  charge a second search. Its message says so after the class's message: "Search … was created. To keep waiting for
+  it, call `waitForSearch("…")`; don't perform it again." The class, `statusCode` and `type` are unchanged, and
+  `waitForSearch` and every other call keep the class's own `retryable`.
 - An `UnknownEndpointError` no longer ends its message with advice about the base URL's version path of the SDK's own:
   the API's message already says to include the API version, so the sentence appeared twice.
 - The examples handle what a real program meets. The bulk search waits the default 20 minutes for each batch, keeps a

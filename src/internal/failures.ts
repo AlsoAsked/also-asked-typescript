@@ -141,6 +141,7 @@ export function unexpectedResponseError(
     readonly location?: string | null;
     readonly retryAfter?: number | null;
     readonly searchId?: string | null;
+    readonly retryable?: boolean | undefined;
     readonly cause?: unknown;
   },
 ): UnexpectedResponseError {
@@ -159,6 +160,7 @@ export function unexpectedResponseError(
       ...metaFields(input.meta, input.identity.requestIds),
       retryAfter: input.retryAfter ?? undefined,
       searchId: input.searchId ?? undefined,
+      retryable: input.retryable,
     },
     input.cause,
   );

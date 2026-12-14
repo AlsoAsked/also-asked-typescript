@@ -298,6 +298,16 @@ export class Exchange {
     return this.searchState?.searchId ?? null;
   }
 
+  /**
+   * The ID of the search a `performSearch` is polling, or null for any other request. Every error of such a poll is
+   * not retryable and says the search exists.
+   */
+  get performedSearchId(): string | null {
+    return this.isPoll && (this.searchState?.idempotencyKey ?? null) !== null
+      ? this.searchId
+      : null;
+  }
+
   /** The search POST whose outcome is unknown, so a failure of this request must say so. */
   get ambiguousPost(): PendingPost | null {
     const state = this.searchState;

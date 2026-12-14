@@ -226,11 +226,13 @@ try {
 | `APIConnectionError`, `APITimeoutError` | No response arrived. |
 | `SearchOutcomeUnknownError` | A search was sent but no answer came back, so it may exist. See the next section. |
 | `SearchWaitTimeoutError` | The search is still running. Carry on with `waitForSearch(error.searchId)`. |
+| Any error with `searchId` from `performSearch` | A poll failed after the search was created. `retryable` is `false` and the message says so: carry on with `waitForSearch(error.searchId)` and don't perform it again. |
 | `ConfigurationError`, `InvalidArgumentError` | The key, an option or an argument is wrong; nothing was sent. |
 
 The SDK already retries connection failures, 5xx responses and short rate-limit waits, twice by default. The rate limit
 is 200 requests per rolling 5 minutes, per API key and per IP address. Every error has `retryable` and, for support,
-`requestId`.
+`requestId`. `retryable` says whether sending the same call again is safe, so it is always `false` on an error of
+`performSearch` once the search exists.
 
 ## Retrying without paying twice
 

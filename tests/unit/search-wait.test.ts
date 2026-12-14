@@ -253,6 +253,21 @@ describe('a poll after a lost POST', () => {
     await expect(down.client.performSearch(['a', 'b'])).rejects.toBeInstanceOf(ServerError);
   });
 
+  it('makes every error of a poll of performSearch not retryable, and says the search exists', async () => {
+    const broken = { status: 500, body: { status: 'internal_server', message: 'x' } };
+    const perform = scripted([started, broken], { maxRetries: 0 });
+    const error = await perform.client.performSearch(['a', 'b']).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ServerError);
+    expect(error).toMatchObject({ retryable: false, searchId: SEARCH.id });
+    expect((error as ServerError).message).toMatch(
+      /^x Search 9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba was created\. To keep waiting for it, call waitForSearch\("9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba"\); don't perform it again\. (?:Request IDs|No request ID|No response)/u,
+    );
+    const wait = scripted([broken], { maxRetries: 0 });
+    const waited = await wait.client.waitForSearch(SEARCH.id).catch((caught: unknown) => caught);
+    expect(waited).toMatchObject({ retryable: true });
+    expect((waited as ServerError).message).not.toContain('was created');
+  });
+
   it('ends a wait on the known search with SearchWaitTimeoutError', async () => {
     const slow = { status: 429, body: 'slow', headers: { 'retry-after': '900' } };
     const { client } = scripted([lost, started, slow]);

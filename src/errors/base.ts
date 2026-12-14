@@ -12,7 +12,11 @@ import { baseBrand, brand, brandInstance, hasBrand } from './brand.ts';
  * @public
  */
 export class AlsoAskedError extends Error {
-  /** Whether sending this exact call again is safe. */
+  /**
+   * Whether sending this exact call again is safe. It is always false on an error `performSearch` raises once
+   * the search exists (the error has `searchId`): the search was created and charged, so call
+   * `waitForSearch(error.searchId)` and don't perform it again.
+   */
   declare readonly retryable: boolean;
   /** The last `X-Request-Id` that had a value, when a response had one. */
   declare readonly requestId?: string;

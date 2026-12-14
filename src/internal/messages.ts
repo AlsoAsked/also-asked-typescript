@@ -51,6 +51,19 @@ export function bodyExcerpt(body: Uint8Array): string {
 }
 
 /**
+ * Returns the sentence an error of `performSearch` gets once the search exists, beginning with a space and put
+ * before the request-ID sentence.
+ *
+ * @param searchId - The search `performSearch` is waiting for, or null for any other call.
+ * @returns The sentence, or an empty string.
+ */
+export function searchKnownSuffix(searchId: string | null): string {
+  return searchId === null
+    ? ''
+    : ` Search ${searchId} was created. To keep waiting for it, call waitForSearch(${JSON.stringify(searchId)}); don't perform it again.`;
+}
+
+/**
  * Returns the request-identifying sentence appended to an error message, beginning with a space.
  *
  * @param identity - The request the error belongs to.
@@ -108,19 +121,29 @@ export function deadlineMessage(identity: RequestIdentity): string {
 }
 
 /** Builds the message of an attempt that got no whole response. */
-export function connectionMessage(timedOut: boolean, identity: RequestIdentity): string {
+export function connectionMessage(
+  timedOut: boolean,
+  identity: RequestIdentity,
+  searchId: string | null = null,
+): string {
   return (
     (timedOut ? 'The request timed out.' : 'No response from the AlsoAsked API.') +
+    searchKnownSuffix(searchId) +
     requestSuffix(identity)
   );
 }
 
 /** Builds the message of a 3xx response, which the SDK never follows. */
-export function redirectMessage(location: string | null, identity: RequestIdentity): string {
+export function redirectMessage(
+  location: string | null,
+  identity: RequestIdentity,
+  searchId: string | null = null,
+): string {
   return (
     (location === null
       ? 'The API redirected without a Location header; redirects are never followed.'
       : `The API redirected to ${location}; redirects are never followed.`) +
+    searchKnownSuffix(searchId) +
     requestSuffix(identity)
   );
 }
@@ -148,6 +171,7 @@ export function decodeFailureMessage(
   identity: RequestIdentity,
   resendKey: string | null,
   encoding: string | null = null,
+  searchId: string | null = null,
 ): string {
   const body =
     encoding === null
@@ -156,5 +180,5 @@ export function decodeFailureMessage(
   if (resendKey !== null) {
     return `POST /search returned ${String(status)} with ${body}, after an attempt whose outcome was unknown. The search may have been created and charged. To get it without paying twice, call ${performWithKey(resendKey)} again within ${String(IDEMPOTENCY_KEY_RETENTION / MILLISECONDS_PER_HOUR)} hours of the first attempt, with the same terms in the same order and the same options.${requestSuffix(identity)}`;
   }
-  return `The AlsoAsked API returned HTTP ${String(status)} with ${body}.${requestSuffix(identity)}`;
+  return `The AlsoAsked API returned HTTP ${String(status)} with ${body}.${searchKnownSuffix(searchId)}${requestSuffix(identity)}`;
 }
