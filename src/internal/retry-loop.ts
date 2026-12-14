@@ -107,7 +107,10 @@ export class RetryLoop {
         isPost: exchange.isPost,
         poll: exchange.isPoll,
         retryAfter: this.#errors.retryAfter(reply),
-        retryNumber: exchange.retryNumber + 1,
+        retryNumber:
+          exchange.isPoll && reply.status === 429
+            ? exchange.rateLimitRun
+            : exchange.retryNumber + 1,
         conflictAttempt: exchange.conflictAttempt + 1,
         maxRetryWait: exchange.spec.maxRetryWait,
       },

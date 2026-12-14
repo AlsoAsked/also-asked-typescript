@@ -254,6 +254,8 @@ export class Exchange {
   readonly rayIds: string[] = [];
   attemptNumber = 0;
   retryNumber = 0;
+  /** The 429s in a row this request has had, which sets a poll's backoff because its 429s spend no retry. */
+  rateLimitRun = 0;
   conflictAttempt = 0;
   /** Whether any earlier attempt ended with an unknown outcome: no response, a 5xx or a 409. */
   sawUncertainFailure = false;
@@ -318,6 +320,7 @@ export class Exchange {
   /** Records a response: its request and Ray IDs, and the response itself as the request's last. */
   record(reply: Reply): void {
     this.lastReply = reply;
+    this.rateLimitRun = reply.status === 429 ? this.rateLimitRun + 1 : 0;
     const requestId = reply.identifier('X-Request-Id');
     const rayId = reply.identifier('CF-Ray');
     if (requestId !== null) {
