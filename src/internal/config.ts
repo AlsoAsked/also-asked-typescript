@@ -9,6 +9,7 @@ const UNRECOGNISED_PREFIX = "The API key's prefix isn't recognised; pass baseUrl
 const LOOPBACK_V4 = /^127(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}$/u;
 const URL_DELIMITER = /[/?#]/u;
 const PORT_SUFFIX = /:(?<port>[0-9]*)$/u;
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/iu;
 const NON_ASCII_HOST = /[^\x21-\x7E]/u;
 const EDGE_WHITESPACE = /^\s|\s$/u;
 const CONTROL_PATTERN = /\p{Cc}/u;
@@ -70,17 +71,51 @@ function rawParts(candidate: string): RawUrl | null {
   };
 }
 
+/** The refusal of a path whose last segment is exactly `v1`. */
+function v1PathProblem(candidate: string, path: string): string | null {
+  if (!path.startsWith('/')) {
+    return null;
+  }
+  return path.slice(1).split('/').at(-1) === 'v1'
+    ? `The base URL ${candidate} points at API v1, which this SDK doesn't support. Use /v1.1 instead, for example ${LIVE_BASE_URL}.`
+    : null;
+}
+
 /** The refusal of a base URL's path: none, an empty one, an empty segment, or a last segment of `v1`. */
 function pathProblem(candidate: string, path: string): string | null {
-  if (path === '' || !path.startsWith('/')) {
+  if (path === '' || path === '/' || !path.startsWith('/')) {
     return `The base URL ${candidate} has no path. Include the API version, for example ${LIVE_BASE_URL}.`;
   }
   const segments = path.slice(1).split('/');
   if (segments.includes('')) {
     return 'The base URL has an empty path segment (//).';
   }
-  if (segments.at(-1) === 'v1') {
-    return `The base URL ${candidate} points at API v1, which this SDK doesn't support. Use /v1.1 instead, for example ${LIVE_BASE_URL}.`;
+  return v1PathProblem(candidate, path);
+}
+
+/**
+ * The refusal of a base URL whose raw path the `URL` parser would normalise into another path: a backslash is
+ * read as a slash, and dot segments (including percent-encoded ones) are resolved before `fetch` sends the URL.
+ */
+function normalisedPathProblem(
+  candidate: string,
+  rawPath: string,
+  parsedPathname: string,
+): string | null {
+  const v1 = v1PathProblem(candidate, parsedPathname);
+  if (v1 !== null) {
+    return v1;
+  }
+  if (candidate.includes('\\')) {
+    return 'The base URL must use forward slashes, not backslashes.';
+  }
+  if (
+    rawPath
+      .slice(1)
+      .split('/')
+      .some((segment) => DOT_SEGMENT.test(segment))
+  ) {
+    return 'The base URL path must not contain dot segments; the SDK never resolves them.';
   }
   return null;
 }
@@ -109,7 +144,10 @@ function hostProblem(raw: RawUrl): string | null {
  * @returns The base URL without its one trailing slash.
  * @throws {@link ConfigurationError} for an unusable URL; the message never holds the URL's userinfo.
  */
-function validateBaseUrl(baseUrl: string): string {
+function validateBaseUrl(baseUrl: unknown): string {
+  if (typeof baseUrl !== 'string') {
+    throw configurationError('The base URL must be a string.');
+  }
   if (baseUrl === '') {
     throw configurationError(
       `The base URL is empty. Include the API version, for example ${LIVE_BASE_URL}.`,
@@ -119,6 +157,9 @@ function validateBaseUrl(baseUrl: string): string {
     throw configurationError(
       'The base URL has leading or trailing whitespace, which the SDK never trims.',
     );
+  }
+  if (CONTROL_PATTERN.test(baseUrl)) {
+    throw configurationError('The base URL must not contain control characters.');
   }
   const candidate = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
   let parsed: URL;
@@ -139,7 +180,10 @@ function validateBaseUrl(baseUrl: string): string {
   if (candidate.includes('?') || candidate.includes('#')) {
     throw configurationError('The base URL must not have a query or a fragment.');
   }
-  const problem = hostProblem(raw) ?? pathProblem(candidate, raw.path);
+  const problem =
+    hostProblem(raw) ??
+    pathProblem(candidate, raw.path) ??
+    normalisedPathProblem(candidate, raw.path, parsed.pathname);
   if (problem !== null) {
     throw configurationError(problem);
   }
@@ -193,11 +237,17 @@ function validateApiKey(apiKey: string): void {
   }
 }
 
-function validateUserAgentSuffix(suffix: string | undefined): void {
-  if (suffix !== undefined && CONTROL_PATTERN.test(suffix)) {
+function validateUserAgentSuffix(suffix: unknown): void {
+  if (suffix === undefined) {
+    return;
+  }
+  if (typeof suffix !== 'string') {
+    throw configurationError('userAgentSuffix must be a string.');
+  }
+  if (CONTROL_PATTERN.test(suffix)) {
     throw configurationError('userAgentSuffix must be text without control characters.');
   }
-  if (suffix !== undefined && NON_ASCII_PATTERN.test(suffix)) {
+  if (NON_ASCII_PATTERN.test(suffix)) {
     throw configurationError('userAgentSuffix must be printable ASCII.');
   }
 }
@@ -237,10 +287,14 @@ export function makeConfig(apiKey: string, options: ClientOptions): ClientConfig
   );
   const maxRetryWait =
     validateMilliseconds('maxRetryWait', options.maxRetryWait, 'zero') ?? MAX_RETRY_WAIT;
-  const maxRetries = options.maxRetries ?? MAX_RETRIES;
-  if (!Number.isInteger(maxRetries) || maxRetries < 0) {
+  const configuredMaxRetries = options.maxRetries;
+  if (
+    configuredMaxRetries !== undefined &&
+    (!Number.isInteger(configuredMaxRetries) || configuredMaxRetries < 0)
+  ) {
     throw configurationError('maxRetries must be a non-negative integer.');
   }
+  const maxRetries = configuredMaxRetries ?? MAX_RETRIES;
   const suffix = options.userAgentSuffix;
   validateUserAgentSuffix(suffix);
   if (options.httpClient !== undefined && typeof options.httpClient !== 'function') {

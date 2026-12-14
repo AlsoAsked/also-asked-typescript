@@ -180,15 +180,9 @@ function classifyResponse(
  * field assembly of the search errors in `failures.ts` and the construction itself in `make-error.ts`.
  */
 export class RequestErrors {
-  readonly #now: () => number;
-
-  constructor(now: () => number) {
-    this.#now = now;
-  }
-
   /** Returns the parsed Retry-After, in milliseconds. */
   retryAfter(reply: Reply): number | null {
-    return parseRetryAfter(reply, this.#now());
+    return parseRetryAfter(reply, reply.arrivedAt);
   }
 
   /**
@@ -338,7 +332,7 @@ export class RequestErrors {
       key: spec.idempotencyKey,
       contentType: contentTypeOf(reply),
       excerpt: bodyExcerpt(reply.body),
-      location: reply.header('Location'),
+      location: reply.isRedirect ? reply.header('Location') : null,
       retryAfter: this.retryAfter(reply),
       searchId: exchange.searchId,
       retryable: performedId === null ? undefined : false,
@@ -360,14 +354,15 @@ export class RequestErrors {
     const knownId = exchange.searchId;
     const { meta, retryAfter } = this.#answer(exchange, reply, spec.idempotencyKey);
     if (knownId !== null) {
+      const beforeAnyAttempt = exchange.attemptNumber === 0;
       return waitTimeoutError(knownId, {
         key: spec.idempotencyKey,
         lastSearch: state?.lastSearch ?? null,
-        identity: exchange.attemptNumber > 0 ? exchange.identity() : (state?.lastIdentity ?? null),
+        identity: beforeAnyAttempt ? (state?.lastIdentity ?? null) : exchange.identity(),
         // Before this request's first attempt the last response is the previous request's; after one, it is this
         // request's last response, and a request that got none carries none.
-        meta: exchange.attemptNumber > 0 ? meta : (state?.lastMeta ?? null),
-        retryAfter,
+        meta: beforeAnyAttempt ? (state?.lastMeta ?? null) : meta,
+        retryAfter: beforeAnyAttempt ? (state?.lastRetryAfter ?? null) : retryAfter,
       });
     }
     // Only a POST whose outcome is unknown can end this way; once the search ID is known, a wait ends above.

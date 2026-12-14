@@ -63,6 +63,7 @@ describe('configuration', () => {
     await expect(client.deleteSearch('abc')).rejects.toThrow(closed);
     await expect(client.listSearches()).rejects.toThrow(closed);
     expect(() => client.iterateSearches()).toThrow(closed);
+    expect(() => client.newIdempotencyKey()).toThrow(closed);
     expect(requests).toHaveLength(0);
   });
 
@@ -75,6 +76,17 @@ describe('configuration', () => {
       'https://api.example.test/v1.1//',
       'https://api.example.test/v1.1?',
       'https://api.example.test/v1.1#',
+      'https://api.example.test/v1.1\\..\\..\\v1',
+      'https://api.example.test/v1.1/..',
+      'https://api.example.test/v1.1/%2e%2e',
+      'https://api.example.test/v1.1/%2e%2e/foo',
+      'https://api.example.test/v1.1/./gateway',
+      'https://api.example.test/v1.1\\gateway',
+      'https://api.example.test/v1.1\\',
+      'https://api.example.test\\gateway/v1.1',
+      'https://api.example.test/v1.1/.\t./gateway',
+      'https://api.example.test/v\t1.1',
+      'https://api.example.test/v1.1/\nfoo',
       'https://ex\u00e4mple.test/v1.1',
       'https://api.example.test:0/v1.1',
       'https://api.example.test:65536/v1.1',
@@ -94,6 +106,24 @@ describe('configuration', () => {
     expect(
       () => new AlsoAskedClient('aa-sandbox-unit0000', { baseUrl: 'https://x.test/v1' }),
     ).toThrow('Use /v1.1 instead');
+    expect(
+      () =>
+        new AlsoAskedClient('aa-sandbox-unit0000', {
+          baseUrl: 'https://api.example.test/v1.1\\..\\..\\v1',
+        }),
+    ).toThrow('Use /v1.1 instead');
+    for (const baseUrl of [
+      'https://api.example.test/v1.1/..',
+      'https://api.example.test/v1.1/%2e%2E',
+    ]) {
+      expect(() => new AlsoAskedClient('aa-sandbox-unit0000', { baseUrl })).toThrow('dot segments');
+    }
+    expect(
+      () =>
+        new AlsoAskedClient('aa-sandbox-unit0000', {
+          baseUrl: 'https://api.example.test/v1.1\\',
+        }),
+    ).toThrow('backslashes');
     for (const baseUrl of [
       'https://xn--exmple-cua.test/v1.1',
       'https://api.example.test:65535/v1.1',
@@ -103,6 +133,21 @@ describe('configuration', () => {
       'http://[::1]:8080/v1.1/',
     ]) {
       expect(() => new AlsoAskedClient('aa-sandbox-unit0000', { baseUrl })).not.toThrow();
+    }
+  });
+
+  it('refuses runtime option values of the wrong type', () => {
+    for (const options of [
+      { maxRetries: null },
+      { requestTimeout: null },
+      { maxRetryWait: null },
+      { userAgentSuffix: null },
+      { userAgentSuffix: 5 },
+      { baseUrl: null },
+      { baseUrl: 5 },
+      { httpClient: null },
+    ] as never[]) {
+      expect(() => new AlsoAskedClient('aa-sandbox-unit0000', options)).toThrow(ConfigurationError);
     }
   });
 
@@ -144,6 +189,29 @@ describe('configuration', () => {
     it('refuses to construct without a key in the environment', () => {
       vi.stubEnv('ALSOASKED_API_KEY', undefined);
       expect(() => AlsoAskedClient.fromEnv()).toThrow(ConfigurationError);
+    });
+
+    it('does not read ALSOASKED_BASE_URL when baseUrl is passed', () => {
+      let baseUrlRead = false;
+      vi.stubGlobal('process', {
+        env: new Proxy(
+          { ALSOASKED_API_KEY: 'aa-sandbox-env0000000000000000' },
+          {
+            get(target, property): unknown {
+              if (property === 'ALSOASKED_BASE_URL') {
+                baseUrlRead = true;
+              }
+              return Reflect.get(target, property);
+            },
+          },
+        ),
+      });
+      try {
+        expect(() => AlsoAskedClient.fromEnv({ baseUrl: 'http://127.0.0.1:1/v1.1' })).not.toThrow();
+        expect(baseUrlRead).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
   });
 

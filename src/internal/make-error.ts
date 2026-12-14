@@ -28,9 +28,13 @@ function scrubbed(error: unknown, depth = 0): unknown {
       ? error
       : new Error(typeof error === 'string' ? error : 'a non-error was thrown');
   }
-  const copy = new Error(error.message, {
+  const options = {
     ...(depth < 4 && error.cause !== undefined ? { cause: scrubbed(error.cause, depth + 1) } : {}),
-  });
+  };
+  const copy =
+    error instanceof TypeError
+      ? new TypeError(error.message, options)
+      : new Error(error.message, options);
   copy.name = error.name;
   if (error.stack !== undefined) {
     copy.stack = error.stack;

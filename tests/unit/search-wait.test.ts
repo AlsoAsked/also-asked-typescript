@@ -5,6 +5,7 @@ import {
   InvalidArgumentError,
   NotFoundError,
   RateLimitError,
+  SearchDeletedError,
   SearchOutcomeUnknownError,
   SearchWaitTimeoutError,
   ServerError,
@@ -35,9 +36,13 @@ describe('limits on time', () => {
 
   it('refuses at once when the wait timeout is zero', async () => {
     const { client, requests } = scripted([{ body: SEARCH }]);
-    await expect(client.performSearch('x', { waitTimeout: 0 })).rejects.toBeInstanceOf(
-      APITimeoutError,
-    );
+    const error = await client
+      .performSearch('x', { waitTimeout: 0 })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(APITimeoutError);
+    expect(error).toMatchObject({ attempts: 0 });
+    expect((error as Error).message).toContain('No request was sent, POST /search.');
+    expect((error as Error).message).not.toContain('last attempt sent');
     expect(requests).toHaveLength(0);
   });
 
@@ -327,6 +332,42 @@ describe('a retried delete', () => {
   });
 });
 
+describe('a poll response after the POST', () => {
+  it('takes replayed from the POST, never from a poll response', async () => {
+    const notReplayed = scripted([
+      { body: RUNNING, headers: { 'idempotent-replayed': 'false' } },
+      { body: SEARCH, headers: { 'idempotent-replayed': 'true' } },
+    ]);
+    const search = await notReplayed.client.performSearch(['a', 'b']);
+    expect(search.meta.replayed).toBe(false);
+
+    const replayed = scripted([
+      { body: RUNNING, headers: { 'idempotent-replayed': 'True' } },
+      { body: SEARCH },
+    ]);
+    const replayedSearch = await replayed.client.performSearch(['a', 'b']);
+    expect(replayedSearch.meta.replayed).toBe(true);
+  });
+
+  it('carries a 200 Retry-After on wait timeout and deleted errors', async () => {
+    const timed = scripted([{ body: RUNNING, headers: { 'retry-after': '2' } }]);
+    const timeout = await timed.client
+      .waitForSearch(SEARCH.id, { waitTimeout: 0 })
+      .catch((caught: unknown) => caught);
+    expect(timeout).toBeInstanceOf(SearchWaitTimeoutError);
+    expect(timeout).toMatchObject({ retryAfter: 2000 });
+
+    const deleted = scripted([
+      { body: { ...SEARCH, deleted: true, queries: null }, headers: { 'retry-after': '2' } },
+    ]);
+    const deletedError = await deleted.client
+      .waitForSearch(SEARCH.id)
+      .catch((caught: unknown) => caught);
+    expect(deletedError).toBeInstanceOf(SearchDeletedError);
+    expect(deletedError).toMatchObject({ retryAfter: 2000 });
+  });
+});
+
 describe('the metadata of a wait that ran out of time', () => {
   const started = {
     status: 200,
@@ -407,6 +448,27 @@ describe('search inputs from JavaScript', () => {
   it('validates iterateSearches arguments when it is called, not when it is first read', () => {
     const { client } = scripted([{ body: SEARCH }]);
     expect(() => client.iterateSearches({ count: 1.5 })).toThrow(InvalidArgumentError);
+    for (const options of [{ page: null }, { count: null }] as never[]) {
+      expect(() => client.iterateSearches(options)).toThrow(InvalidArgumentError);
+    }
+  });
+
+  it('keeps searchInputs to the terms and options sent', async () => {
+    const { client } = scripted([{ fault: 'reset' }], { maxRetries: 0 });
+    const error = await client
+      .performSearch('x', {
+        language: 'en',
+        coordinates: { latitude: 1, longitude: 2, altitude: 3 },
+        idempotencyKey: 'key',
+        waitTimeout: 5000,
+        extra: 'not an option',
+      } as never)
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchOutcomeUnknownError);
+    expect((error as SearchOutcomeUnknownError).searchInputs).toEqual({
+      terms: ['x'],
+      options: { language: 'en', coordinates: { latitude: 1, longitude: 2 } },
+    });
   });
 });
 

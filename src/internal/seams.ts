@@ -27,7 +27,7 @@ export interface Seams {
   observeConfig: ((config: ClientConfig) => void) | undefined;
 }
 
-/** The longest delay `setTimeout` takes: a larger one fires at once, so a longer wait is clamped to this. */
+/** The longest delay `setTimeout` takes before it fires at once; longer waits are split into chunks. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /**
@@ -63,15 +63,20 @@ export async function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Pr
 
 async function realSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
   signal?.throwIfAborted();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const elapsed = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, Math.min(ms, MAX_TIMER_MS));
-  });
-  try {
-    await (signal === undefined ? elapsed : raceAbort(elapsed, signal));
-  } finally {
-    clearTimeout(timer);
-  }
+  let remaining = Math.max(0, ms);
+  do {
+    const chunk = Math.min(remaining, MAX_TIMER_MS);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const elapsed = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, chunk);
+    });
+    try {
+      await (signal === undefined ? elapsed : raceAbort(elapsed, signal));
+    } finally {
+      clearTimeout(timer);
+    }
+    remaining -= chunk;
+  } while (remaining > 0);
 }
 
 /**
@@ -85,7 +90,20 @@ export function realSeams(): Seams {
     monotonic: () => performance.now(),
     sleep: realSleep,
     setTimer: (ms, callback) => {
-      const timer = setTimeout(callback, Math.min(ms, MAX_TIMER_MS));
+      let remaining = Math.max(0, ms);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const arm = (): void => {
+        const chunk = Math.min(remaining, MAX_TIMER_MS);
+        timer = setTimeout(() => {
+          remaining -= chunk;
+          if (remaining > 0) {
+            arm();
+          } else {
+            callback();
+          }
+        }, chunk);
+      };
+      arm();
       return () => {
         clearTimeout(timer);
       };

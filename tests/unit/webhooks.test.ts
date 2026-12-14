@@ -140,6 +140,29 @@ describe('webhook inputs', () => {
     }
   });
 
+  it('still raises WebhookBodyTooLargeError when cancelling an over-cap reader fails', async () => {
+    let cancelled = false;
+    const request = {
+      headers: {
+        get: (name: string): string | null =>
+          name.toLowerCase() === 'content-length' ? '11' : null,
+      },
+      body: {
+        getReader: () => ({
+          read: async () => ({ done: true }),
+          cancel: async (): Promise<void> => {
+            cancelled = true;
+            throw new Error('cancel failed');
+          },
+        }),
+      },
+    };
+    await expect(verifyWebhook(request, WEBHOOK_KEY, { maxBodyBytes: 10 })).rejects.toBeInstanceOf(
+      WebhookBodyTooLargeError,
+    );
+    expect(cancelled).toBe(true);
+  });
+
   it('refuses a body cap that is not a non-negative integer', async () => {
     const request = (): Request =>
       new Request('https://example.com/webhook', { method: 'POST', body: '{}' });

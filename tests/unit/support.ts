@@ -13,6 +13,8 @@ export interface Step {
   /** Virtual milliseconds before the headers arrive. */
   readonly delay?: number;
   readonly fault?: 'reset';
+  /** Resolves with `undefined` as the response, for injected-client tests. */
+  readonly badResponse?: boolean;
   /** Virtual milliseconds the body takes to arrive after the headers. */
   readonly bodyDelay?: number;
   /** Runs when the request arrives, before the reply. */
@@ -89,6 +91,9 @@ export function scripted(
     }
     if (step.fault === 'reset') {
       throw new TypeError('fetch failed', { cause: new Error('reset') });
+    }
+    if (step.badResponse === true) {
+      return undefined as unknown as Response;
     }
     const text =
       typeof step.body === 'string'

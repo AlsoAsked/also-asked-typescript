@@ -2,9 +2,29 @@ import { concatBytes } from './bytes.ts';
 import type { Exchange } from './call.ts';
 import type { ClientConfig } from './config.ts';
 import { REQUEST_TIMEOUT_OTHER } from './defaults.ts';
+import { isRecord } from './guards.ts';
 import { endsBeforeJsonDoes } from './json-scan.ts';
 import { Reply } from './reply.ts';
 import { raceAbort, type Seams } from './seams.ts';
+
+function isResponse(value: unknown): value is Response {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const headers = value['headers'];
+  return (
+    typeof value['status'] === 'number' &&
+    isRecord(headers) &&
+    typeof headers['forEach'] === 'function'
+  );
+}
+
+/** An injected `httpClient` returned a value that isn't a `Response`. */
+export class InvalidResponseError extends TypeError {
+  constructor() {
+    super('The httpClient did not return a Response.');
+  }
+}
 
 /** The reason an attempt's own timer aborted it: the time to headers or the body inactivity limit passed. */
 class AttemptTimeout extends Error {
@@ -70,10 +90,10 @@ export class Transport {
     const cancelHeaderTimer = this.#seams.setTimer(timeout, () => {
       controller.abort(new AttemptTimeout());
     });
-    let response: Response;
+    let received: unknown;
     try {
       const send = this.#config.httpClient ?? fetch;
-      response = await raceAbort(
+      received = await raceAbort(
         send(this.#config.baseUrl + spec.path + spec.query, {
           method: spec.method,
           headers: this.#headers(exchange, body !== null),
@@ -88,6 +108,10 @@ export class Transport {
     } finally {
       cancelHeaderTimer();
     }
+    if (!isResponse(received)) {
+      return { kind: 'none', error: new InvalidResponseError(), timedOut: false, ...facts };
+    }
+    const response = received;
     try {
       const reply = await this.#readReply(exchange, response, signal, controller);
       return { kind: 'whole', reply, ...facts };

@@ -3,7 +3,7 @@ import { type Action, type Bound, backoff, boundedDelay, classify } from './poli
 import type { Reply } from './reply.ts';
 import { metaOf, type RequestErrors } from './request-errors.ts';
 import type { Seams } from './seams.ts';
-import type { FailedSent, Sent, Transport } from './transport.ts';
+import { type FailedSent, InvalidResponseError, type Sent, type Transport } from './transport.ts';
 
 /** What one attempt led to: a finished request, another attempt, or a failure to get a whole response. */
 type Step =
@@ -161,6 +161,14 @@ export class RetryLoop {
     const { spec } = exchange;
     exchange.markAmbiguous();
     exchange.sawUncertainFailure = true;
+    spec.signal?.throwIfAborted();
+    if (sent.kind === 'none' && sent.error instanceof InvalidResponseError) {
+      const pending = exchange.ambiguousPost;
+      if (pending !== null) {
+        throw this.#errors.outcomeUnknown(exchange, pending, null, sent.error);
+      }
+      throw sent.error;
+    }
     this.#raiseIfBounded(exchange, sent.kind === 'partial' ? sent.reply : null);
     if (!exchange.useRetry()) {
       throw this.#errors.connection(exchange, sent);

@@ -8,27 +8,35 @@ import type { SearchModel } from './model-classes.ts';
 import type { Bound } from './policy.ts';
 import type { RequestErrors } from './request-errors.ts';
 
+const SEARCH_OPTION_FIELDS = [
+  ['language', 'language'],
+  ['region', 'region'],
+  ['depth', 'depth'],
+  ['fresh', 'fresh'],
+  ['notifyWebhooks', 'notify_webhooks'],
+] as const satisfies readonly (readonly [keyof SearchOptions, string])[];
+
 /** The fields of the POST /search body, in the order the SDK sends them. */
 export function searchBody(
   terms: readonly string[],
   options: SearchOptions,
 ): { readonly body: Record<string, unknown>; readonly inputs: SearchInputs } {
   const body: Record<string, unknown> = { terms: [...terms] };
-  const set = (name: string, value: unknown): void => {
+  const sent: Record<string, unknown> = {};
+  for (const [name, wireName] of SEARCH_OPTION_FIELDS) {
+    const value = options[name];
     if (value !== undefined) {
-      body[name] = value;
+      body[wireName] = value;
+      sent[name] = value;
     }
-  };
-  set('language', options.language);
-  set('region', options.region);
-  set('depth', options.depth);
-  set('fresh', options.fresh);
-  set('notify_webhooks', options.notifyWebhooks);
-  if (options.coordinates !== undefined) {
-    body['latitude'] = options.coordinates.latitude;
-    body['longitude'] = options.coordinates.longitude;
   }
-  const { idempotencyKey: _key, ...sent } = options;
+  const { coordinates } = options;
+  if (coordinates !== undefined) {
+    const copied = { latitude: coordinates.latitude, longitude: coordinates.longitude };
+    body['latitude'] = copied.latitude;
+    body['longitude'] = copied.longitude;
+    sent['coordinates'] = copied;
+  }
   return { body, inputs: { terms: [...terms], options: sent } };
 }
 
@@ -119,6 +127,7 @@ export function startedSearch(
     (wire) => decodeSearch(wire, meta),
     state.ambiguous ? state.idempotencyKey : null,
   );
+  const retryAfter = errors.retryAfter(outcome.reply);
   if (search.isDeleted) {
     if (!wait) {
       return { search, finished: true };
@@ -128,9 +137,10 @@ export function startedSearch(
       identity: exchange.identity(),
       meta,
       whileWaiting: false,
+      retryAfter,
     });
   }
-  state.started(search, meta);
+  state.started(search, meta, retryAfter);
   return { search, finished: !wait || search.isComplete };
 }
 
@@ -146,19 +156,23 @@ export function polledSearch(
 ): Search | null {
   const { exchange, meta } = outcome;
   const search = readSearch(errors, outcome);
-  state.polled(search, meta);
-  if (search.isDeleted) {
-    throw deletedError(search.id, {
+  const retryAfter = errors.retryAfter(outcome.reply);
+  const completedMeta = { ...meta, replayed: state.replayed };
+  const updated = search.withMeta(completedMeta);
+  state.polled(updated, completedMeta, retryAfter);
+  if (updated.isDeleted) {
+    throw deletedError(updated.id, {
       key: state.idempotencyKey,
       identity: exchange.identity(),
-      meta,
+      meta: completedMeta,
       whileWaiting: true,
+      retryAfter,
     });
   }
-  if (!search.isComplete) {
+  if (!updated.isComplete) {
     return null;
   }
-  return search.withMeta(state.replayed ? { ...meta, replayed: true } : meta);
+  return updated;
 }
 
 /** Builds the error of a wait that outlived its bound. */
@@ -168,5 +182,6 @@ export function waitTimedOut(state: SearchState, searchId: string): Error {
     lastSearch: state.lastSearch,
     identity: state.lastIdentity,
     meta: state.lastMeta,
+    retryAfter: state.lastRetryAfter,
   });
 }

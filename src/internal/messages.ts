@@ -82,7 +82,10 @@ export function requestSuffix(identity: RequestIdentity): string {
   if (identity.lastResponseAt !== null) {
     return ` No request ID; last response at ${rfc3339(identity.lastResponseAt)}, ${where}.`;
   }
-  return ` No response; last attempt sent at ${rfc3339(identity.lastAttemptAt ?? Date.now())}, ${where}.`;
+  if (identity.lastAttemptAt === null) {
+    return ` No request was sent, ${where}.`;
+  }
+  return ` No response; last attempt sent at ${rfc3339(identity.lastAttemptAt)}, ${where}.`;
 }
 
 /**

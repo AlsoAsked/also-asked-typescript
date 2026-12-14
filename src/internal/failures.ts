@@ -94,7 +94,7 @@ export function waitTimeoutError(
     readonly lastSearch: Search | null;
     readonly identity: RequestIdentity | null;
     readonly meta: ResponseMeta | null;
-    readonly retryAfter?: number | null;
+    readonly retryAfter: number | null;
   },
 ): SearchWaitTimeoutError {
   return makeError(SearchWaitTimeoutError, waitTimeoutMessage(searchId, input.identity), {
@@ -114,6 +114,7 @@ export function deletedError(
     readonly identity: RequestIdentity;
     readonly meta: ResponseMeta;
     readonly whileWaiting: boolean;
+    readonly retryAfter: number | null;
   },
 ): SearchDeletedError {
   return makeError(
@@ -123,6 +124,7 @@ export function deletedError(
       searchId,
       idempotencyKey: input.key ?? undefined,
       ...metaFields(input.meta, input.identity.requestIds),
+      retryAfter: input.retryAfter ?? undefined,
     },
   );
 }

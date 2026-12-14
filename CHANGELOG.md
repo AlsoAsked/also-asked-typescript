@@ -68,6 +68,31 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
   character outside printable ASCII, treats a header that is empty after trimming as missing, and raises
   `WebhookMalformedBodyError` for a body that starts with a byte order mark. A v1 body keeps every query of a
   successful search, and keeps a top-level result that only looks like a nested one.
+- The constructor refuses base URLs the URL parser would change into another path: a backslash anywhere, a `.` or
+  `..` segment (including `%2e` forms), a control character anywhere, or a raw path that parses to `/` or `/v1`.
+  Runtime option values of the wrong type now raise `ConfigurationError` instead of defaulting (`maxRetries`,
+  `userAgentSuffix`) or throwing a `TypeError` (`baseUrl`). `AlsoAskedClient.fromEnv({ baseUrl })` doesn't read
+  `ALSOASKED_BASE_URL` at all, so Deno without `--allow-env` no longer asks for permission for it.
+- `newIdempotencyKey()` raises `ConfigurationError` after `close()` like every other call, and `iterateSearches()`
+  refuses `page` or `count` set to `null` with `InvalidArgumentError`, as `listSearches()` does (only `undefined`
+  takes the default).
+- A timeout that ends a call before its first attempt (`performSearch` with `waitTimeout: 0`, for example) now says
+  "No request was sent, POST /search." instead of reporting a last attempt sent now.
+- `performSearch` and `waitForSearch` take `meta.replayed` only from the POST's response, never from a poll's
+  `Idempotent-Replayed` header; a poll contributes the rest of `meta`. A `SearchWaitTimeoutError` or
+  `SearchDeletedError` raised from a `200` response now carries its `retryAfter`.
+- `UnexpectedResponseError.location` is present only for a `3xx` redirect, so a decode failure on a `2xx` with a
+  `Location` header no longer reports one.
+- `SearchOutcomeUnknownError.searchInputs.options` holds only the search options that were sent: unknown JavaScript
+  keys, `idempotencyKey`, `waitTimeout` and `signal` are left out, and `coordinates` copies only `latitude` and
+  `longitude`.
+- `verifyWebhook` still raises `WebhookBodyTooLargeError` when a body reader's `cancel()` rejects after the cap is
+  crossed. An injected `httpClient` that returns a value other than a `Response` now raises a `TypeError` at once
+  for other requests, or `SearchOutcomeUnknownError` with the `TypeError` as its cause for a search POST that may
+  have been sent, instead of retrying it as a connection failure or crashing while reading the reply.
+- A sleep or timer longer than 2^31 − 1 ms is split into consecutive timers instead of being clamped and firing
+  early. A timestamp with invalid RFC 3339 numeric offset components (`+00:60`, `+00:99`, for example) decodes as
+  missing instead of being converted to another instant.
 
 ## [1.0.1] - 2026-12-12
 

@@ -213,6 +213,14 @@ function openReader(
   }
 }
 
+async function cancelOverCap(reader: NonNullable<ReturnType<typeof openReader>>): Promise<void> {
+  try {
+    await reader.cancel('The body is over the cap.');
+  } catch {
+    // The cap is what the caller must answer; a failing cancel must not replace it.
+  }
+}
+
 async function readCapped(request: WebhookRequest, maxBodyBytes: number): Promise<Uint8Array> {
   const reader = openReader(request);
   const declared = request.headers.get('Content-Length');
@@ -227,7 +235,9 @@ async function readCapped(request: WebhookRequest, maxBodyBytes: number): Promis
     DIGITS_ONLY.test(declared.trim()) &&
     Number(declared.trim()) > maxBodyBytes
   ) {
-    await reader?.cancel('The body is over the cap.');
+    if (reader !== undefined) {
+      await cancelOverCap(reader);
+    }
     throw tooLarge();
   }
   if (reader === undefined) {
@@ -243,7 +253,7 @@ async function readCapped(request: WebhookRequest, maxBodyBytes: number): Promis
     } else {
       total += value.length;
       if (total > maxBodyBytes) {
-        await reader.cancel('The body is over the cap.');
+        await cancelOverCap(reader);
         throw tooLarge();
       }
       chunks.push(value);

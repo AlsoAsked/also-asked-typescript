@@ -30,6 +30,7 @@ export class SearchState {
   #lastSearch: Search | null = null;
   #lastMeta: ResponseMeta | null = null;
   #lastIdentity: RequestIdentity | null = null;
+  #lastRetryAfter: number | null = null;
 
   private constructor(
     idempotencyKey: string | null,
@@ -91,6 +92,10 @@ export class SearchState {
     return this.#lastIdentity;
   }
 
+  get lastRetryAfter(): number | null {
+    return this.#lastRetryAfter;
+  }
+
   markAmbiguous(): void {
     this.#ambiguous = true;
   }
@@ -111,17 +116,19 @@ export class SearchState {
   }
 
   /** Records the search a POST created or replayed. */
-  started(search: Search, meta: ResponseMeta): void {
+  started(search: Search, meta: ResponseMeta, retryAfter: number | null): void {
     this.#searchId = search.id;
     this.#lastSearch = search;
     this.#lastMeta = meta;
+    this.#lastRetryAfter = retryAfter;
     this.#replayed = meta.replayed;
   }
 
   /** Records the search a poll read. */
-  polled(search: Search, meta: ResponseMeta): void {
+  polled(search: Search, meta: ResponseMeta, retryAfter: number | null): void {
     this.#lastSearch = search;
     this.#lastMeta = meta;
+    this.#lastRetryAfter = retryAfter;
   }
 }
 

@@ -101,7 +101,7 @@ export class AlsoAskedClient {
     this.#config = makeConfig(apiKey, given);
     seams.observeConfig?.(this.#config);
     this.#seams = seams;
-    this.#errors = new RequestErrors(() => seams.now());
+    this.#errors = new RequestErrors();
     this.#loop = new RetryLoop(new Transport(this.#config, seams), this.#errors, seams);
   }
 
@@ -126,11 +126,11 @@ export class AlsoAskedClient {
       );
     }
     const given = options ?? {};
+    if (given.baseUrl !== undefined) {
+      return new AlsoAskedClient(key, given);
+    }
     const baseUrl = readEnvironment('ALSOASKED_BASE_URL');
-    const withBase =
-      given.baseUrl === undefined && baseUrl !== undefined && baseUrl !== ''
-        ? { ...given, baseUrl }
-        : given;
+    const withBase = baseUrl === undefined || baseUrl === '' ? given : { ...given, baseUrl };
     return new AlsoAskedClient(key, withBase);
   }
 
@@ -436,12 +436,12 @@ export class AlsoAskedClient {
     readonly signal?: AbortSignal | undefined;
   }): AsyncIterableIterator<SearchSummary> {
     this.#ensureOpen();
-    const count = options?.count ?? ITERATE_SEARCHES_COUNT;
-    const page = options?.page ?? 1;
+    const page = options?.page;
+    const count = options?.count;
     validateInteger('page', page);
     validateInteger('count', count);
     validateSignal(options?.signal);
-    return this.#walkSearches(page, count, options?.signal);
+    return this.#walkSearches(page ?? 1, count ?? ITERATE_SEARCHES_COUNT, options?.signal);
   }
 
   async *#walkSearches(
@@ -483,6 +483,7 @@ export class AlsoAskedClient {
    * ```
    */
   newIdempotencyKey(): string {
+    this.#ensureOpen();
     return validateIdempotencyKey(this.#seams.newKey());
   }
 

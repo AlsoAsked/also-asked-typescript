@@ -45,6 +45,19 @@ describe('responses', () => {
     expect((await whole.client.getAccount()).credits).toBe(110);
   });
 
+  it('leaves location off a decode failure even when the response has a Location header', async () => {
+    const { client } = scripted([
+      {
+        status: 200,
+        body: { not: 'an account' },
+        headers: { location: 'https://example.test/else' },
+      },
+    ]);
+    const error = await client.getAccount().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(UnexpectedResponseError);
+    expect(error).not.toHaveProperty('location');
+  });
+
   it('raises UnexpectedResponseError for a 2xx that is not JSON', async () => {
     const { client } = scripted([
       { body: 'plain text', headers: { 'content-type': 'text/plain' } },
@@ -260,7 +273,7 @@ describe('responses', () => {
     );
     const reply = new Reply(200, [], new TextEncoder().encode('{}'), 0);
     expect(() =>
-      decodeOrUnexpected(new RequestErrors(() => 0), { exchange, reply }, () => {
+      decodeOrUnexpected(new RequestErrors(), { exchange, reply }, () => {
         throw new TypeError('a bug');
       }),
     ).toThrow(TypeError);
@@ -299,6 +312,42 @@ describe('an injected fetch', () => {
         expect(cause).toBeInstanceOf(Error);
       }
     }
+  });
+
+  it('throws at once when an injected fetch returns a value that is not a Response', async () => {
+    let calls = 0;
+    const httpClient = (): Promise<Response> => {
+      calls += 1;
+      return Promise.resolve(undefined as unknown as Response);
+    };
+    const client = new AlsoAskedClient('aa-sandbox-badresponse0000000000', {
+      httpClient,
+      maxRetries: 2,
+    });
+    const error = await client.getAccount().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as Error).message).toContain('did not return a Response');
+    expect(calls).toBe(1);
+  });
+
+  it('raises SearchOutcomeUnknownError when an injected fetch returns a non-Response during a search POST', async () => {
+    const afterReset = scripted([{ fault: 'reset' }, { badResponse: true }], { maxRetries: 1 });
+    const error = await afterReset.client.performSearch('x').catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchOutcomeUnknownError);
+    expect(error).toMatchObject({ idempotencyKey: 'key-1', attempts: 2 });
+    expect((error as Error).cause).toBeInstanceOf(TypeError);
+    expect((error as Error).cause).toMatchObject({
+      name: 'TypeError',
+      message: 'The httpClient did not return a Response.',
+    });
+    expect(afterReset.requests).toHaveLength(2);
+
+    const first = scripted([{ badResponse: true }], { maxRetries: 2 });
+    const firstError = await first.client.performSearch('x').catch((caught: unknown) => caught);
+    expect(firstError).toBeInstanceOf(SearchOutcomeUnknownError);
+    expect(firstError).toMatchObject({ idempotencyKey: 'key-1', attempts: 1 });
+    expect((firstError as Error).cause).toBeInstanceOf(TypeError);
+    expect(first.requests).toHaveLength(1);
   });
 
   it('treats an answer from an injected fetch that followed a redirect as a redirect', async () => {
@@ -502,6 +551,10 @@ describe('response headers and bodies', () => {
       '2026-12-01 12:00:00+00:00',
       '2026-02-30T12:00:00Z',
       '2026-12-01T24:00:00Z',
+      '2026-12-01T12:00:00+00:60',
+      '2026-12-01T12:00:00+01:60',
+      '2026-12-01T12:00:00+00:99',
+      '2026-12-01T12:00:00+24:00',
       1_796_126_400,
     ]) {
       expect(decoded(value)).toBeNull();

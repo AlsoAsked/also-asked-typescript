@@ -58,7 +58,6 @@ export function asList(value: unknown): readonly unknown[] {
 
 const RFC3339 =
   /^(?<year>[0-9]{4})-(?<month>[0-9]{2})-(?<day>[0-9]{2})[Tt](?<hour>[0-9]{2}):(?<minute>[0-9]{2}):(?<second>[0-9]{2})(?:\.(?<fraction>[0-9]+))?(?:[Zz]|(?<sign>[+-])(?<offsetHours>[0-9]{2}):(?<offsetMinutes>[0-9]{2}))$/u;
-const MINUTES_PER_DAY = 1440;
 const MILLISECONDS_PER_MINUTE = 60_000;
 
 /**
@@ -84,20 +83,20 @@ function asDate(value: unknown): Date | null {
   ].map(Number);
   const millis = Number((parts['fraction'] ?? '').slice(0, 3).padEnd(3, '0'));
   const sign = parts['sign'];
-  const offsetMinutes =
-    sign === undefined
-      ? 0
-      : (sign === '-' ? -1 : 1) *
-        (Number(parts['offsetHours']) * 60 + Number(parts['offsetMinutes']));
+  const offsetHours = Number(parts['offsetHours'] ?? 0);
+  const offsetMinutesPart = Number(parts['offsetMinutes'] ?? 0);
   if (
     year < 1 ||
     hour > 23 ||
     minute > 59 ||
     second > 59 ||
-    Math.abs(offsetMinutes) >= MINUTES_PER_DAY
+    offsetHours > 23 ||
+    offsetMinutesPart > 59
   ) {
     return null;
   }
+  const offsetMinutes =
+    sign === undefined ? 0 : (sign === '-' ? -1 : 1) * (offsetHours * 60 + offsetMinutesPart);
   const date = new Date(0);
   date.setUTCFullYear(year, month - 1, day);
   date.setUTCHours(hour, minute, second, millis);
