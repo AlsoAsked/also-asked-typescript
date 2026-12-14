@@ -18,7 +18,7 @@ export interface ClientOptions {
    * The API's base URL, origin plus version path (for example `https://alsoaskedapi.com/v1.1`). Setting it turns
    * off the inference from the key. Plain `http` is allowed only to a loopback host (`localhost`, `127.x.y.z` or
    * `[::1]`, as written). It is never trimmed: whitespace around it, a path that ends in `/v1` or has an empty
-   * segment, userinfo, a query, a fragment, a non-ASCII host or a port outside 1 to 65535 is a
+   * segment, userinfo, a query, a fragment, a non-ASCII host, an empty port or a port outside 1 to 65535 is a
    * `ConfigurationError`.
    */
   readonly baseUrl?: string | undefined;

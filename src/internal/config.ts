@@ -85,7 +85,7 @@ function pathProblem(candidate: string, path: string): string | null {
   return null;
 }
 
-/** The refusal of a base URL's host and port as written: an empty or non-ASCII host, or a port outside 1 to 65535. */
+/** The refusal of a base URL's host and port as written: an empty or non-ASCII host, or an empty port or one outside 1 to 65535. */
 function hostProblem(raw: RawUrl): string | null {
   if (raw.host === '') {
     return 'The base URL has no host.';
@@ -93,11 +93,10 @@ function hostProblem(raw: RawUrl): string | null {
   if (NON_ASCII_HOST.test(raw.host)) {
     return 'The base URL host must be ASCII; write an internationalised name in its xn-- form.';
   }
-  if (
-    raw.port !== null &&
-    raw.port !== '' &&
-    !(Number(raw.port) >= 1 && Number(raw.port) <= 65_535)
-  ) {
+  if (raw.port === '') {
+    return 'The base URL has an empty port. Write a port from 1 to 65535, or leave out the colon.';
+  }
+  if (raw.port !== null && !(Number(raw.port) >= 1 && Number(raw.port) <= 65_535)) {
     return 'The base URL port must be from 1 to 65535.';
   }
   return null;

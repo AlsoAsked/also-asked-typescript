@@ -17,8 +17,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
   makes a key inline, which protected nothing.
 - `close()` now closes the client: every later call raises `ConfigurationError` before sending anything.
 - The constructor refuses more base URLs, as written and never trimmed: one with surrounding whitespace, an empty
-  path segment, a last segment of `v1` (the message points at `/v1.1`), a non-ASCII host, a port outside 1–65535, or
-  plain `http` to a host other than `localhost`, `[::1]` and `127.x.y.z`. A `waitTimeout` must be finite.
+  path segment, a last segment of `v1` (the message points at `/v1.1`), a non-ASCII host, an empty port
+  (`https://host:/v1.1`, not the scheme's default) or one outside 1–65535, or plain `http` to a host other than
+  `localhost`, `[::1]` and `127.x.y.z`. A `waitTimeout` must be finite.
 
 ### Fixed
 
