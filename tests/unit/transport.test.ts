@@ -192,6 +192,31 @@ describe('responses', () => {
     expect(requests).toHaveLength(2);
   });
 
+  it('treats a 6xx as an unretried, non-retryable APIError', async () => {
+    // `Response` refuses a status outside 200-599, so the fake response carries 600 on its own property.
+    const response = new Response('down', {
+      status: 500,
+      headers: { 'content-type': 'text/plain' },
+    });
+    Object.defineProperty(response, 'status', { value: 600 });
+    let requests = 0;
+    const client = new AlsoAskedClient('aa-sandbox-unit0000000000000000000000000000000000', {
+      httpClient: () => {
+        requests += 1;
+        return Promise.resolve(response);
+      },
+      maxRetries: 2,
+    });
+    const error = await client.getAccount().catch((caught: unknown) => caught);
+    expect(error).toMatchObject({
+      name: 'APIError',
+      statusCode: 600,
+      retryable: false,
+      attempts: 1,
+    });
+    expect(requests).toBe(1);
+  });
+
   it('gives an error without a response of its own the last request ID the call saw', async () => {
     const { client } = scripted(
       [
@@ -597,11 +622,36 @@ describe('response headers and bodies', () => {
     }
   });
 
+  it('keeps a leading byte order mark in an untyped error body excerpt', async () => {
+    const { client, requests } = scripted(
+      [
+        {
+          status: 500,
+          body: '\ufeffblocked',
+          headers: { 'content-type': 'text/plain' },
+        },
+      ],
+      { maxRetries: 0 },
+    );
+    const error = await client.getAccount().catch((caught: unknown) => caught);
+    expect(error).toMatchObject({
+      name: 'APIError',
+      statusCode: 500,
+      contentType: 'text/plain',
+      bodyExcerpt: '\ufeffblocked',
+      retryable: true,
+      attempts: 1,
+    });
+    expect(requests).toHaveLength(1);
+  });
+
   it('raises UnexpectedResponseError for a 2xx body that starts with a byte order mark', async () => {
     const { client } = scripted([
       { body: `﻿${JSON.stringify(ACCOUNT)}`, headers: { 'content-type': 'application/json' } },
     ]);
-    await expect(client.getAccount()).rejects.toBeInstanceOf(UnexpectedResponseError);
+    const error = await client.getAccount().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(UnexpectedResponseError);
+    expect(error).toMatchObject({ bodyExcerpt: `﻿${JSON.stringify(ACCOUNT)}` });
   });
 
   it('decodes a timestamp only from RFC 3339 with a zone, truncating its fraction', () => {
@@ -613,6 +663,8 @@ describe('response headers and bodies', () => {
     expect(decoded('2026-12-01T17:30:00+05:30')).toBe('2026-12-01T12:00:00.000Z');
     expect(decoded('2026-11-30t23:00:00-13:00')).toBe('2026-12-01T12:00:00.000Z');
     expect(decoded('2026-12-01T12:00:00.9999999z')).toBe('2026-12-01T12:00:00.999Z');
+    expect(decoded('0001-01-01T00:00:00Z')).toBe('0001-01-01T00:00:00.000Z');
+    expect(decoded('9999-12-31T23:59:59Z')).toBe('9999-12-31T23:59:59.000Z');
     for (const value of [
       '2026-12-01T12:00:00',
       '2026-12-01',
@@ -624,6 +676,8 @@ describe('response headers and bodies', () => {
       '2026-12-01T12:00:00+01:60',
       '2026-12-01T12:00:00+00:99',
       '2026-12-01T12:00:00+24:00',
+      '0001-01-01T00:00:00+01:00',
+      '9999-12-31T23:59:59-01:00',
       1_796_126_400,
     ]) {
       expect(decoded(value)).toBeNull();

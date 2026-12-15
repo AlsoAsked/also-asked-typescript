@@ -437,11 +437,14 @@ export class RequestErrors {
     identity: RequestIdentity = exchange.identity(),
   ): SearchOutcomeUnknownError {
     const { meta, retryAfter } = this.#answer(exchange, reply, pending.key);
+    const last = reply ?? exchange.lastReply;
+    const conflict = last?.status === 409 && last.typed.type === 'idempotency_key_in_progress';
     return outcomeUnknownError(pending, {
       attempts: exchange.attemptNumber,
       identity,
       meta,
       retryAfter,
+      conflict,
       cause,
     });
   }

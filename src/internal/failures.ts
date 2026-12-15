@@ -58,6 +58,7 @@ export function outcomeUnknownError(
     readonly identity: RequestIdentity;
     readonly meta: ResponseMeta | null;
     readonly retryAfter: number | null;
+    readonly conflict: boolean;
     readonly cause: unknown;
   },
 ): SearchOutcomeUnknownError {
@@ -66,7 +67,7 @@ export function outcomeUnknownError(
     outcomeUnknownMessage({
       key,
       firstSentAt: state.firstSentAt,
-      conflict: state.conflictBudgetExhausted,
+      conflict: input.conflict,
       attempts: input.attempts,
       identity: input.identity,
     }),

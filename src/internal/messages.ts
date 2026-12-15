@@ -46,7 +46,9 @@ function performWithKey(key: string): string {
  * @returns At most the excerpt limit's code points.
  */
 export function bodyExcerpt(body: Uint8Array): string {
-  const text = new TextDecoder('utf-8').decode(body);
+  // `ignoreBOM` keeps a leading byte order mark as a code point: the excerpt is the body decoded, and a BOM is
+  // never stripped (CONTRACT.md, "Errors").
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(body);
   return Array.from(text).slice(0, BODY_EXCERPT_LIMIT).join('');
 }
 

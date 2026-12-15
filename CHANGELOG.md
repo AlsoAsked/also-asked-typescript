@@ -29,6 +29,16 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Fixed
 
+- A status of 600 or above is no longer treated as a 5xx: it isn't retried, and an untyped or unknown-typed response
+  is an `APIError` with `retryable` `false`. Only 500 through 599 are 5xx.
+- `bodyExcerpt` keeps a leading UTF-8 byte order mark as a code point instead of stripping it. A `2xx` body that
+  starts with one still fails to decode as `UnexpectedResponseError`.
+- A timestamp whose offset conversion falls outside `0001-01-01T00:00:00Z` through `9999-12-31T23:59:59Z` now decodes
+  as missing (the Unix epoch, or `null` for a nullable field), like any other unusable timestamp.
+- A typed `409` `idempotency_key_in_progress` sleep that returns late past `startSearchConflictBudget`, `waitTimeout`
+  or the deadline now sends no further `POST /search` and raises `SearchOutcomeUnknownError` with the 409 message.
+  That message is now used whenever the last response was that typed `409`, including when a later attempt got no
+  response, instead of only when the conflict sleep was cut.
 - An error now records a Cloudflare JSON error body's `ray_id` as a Ray ID when the response has no usable `CF-Ray`
   header, including redirects and every attempt of a retried request. `rayIds` lists one per attempt in order; `rayId`
   and the message use the last. A 2xx body's `ray_id` is ignored, and an empty, comma-joined or non-string `ray_id`

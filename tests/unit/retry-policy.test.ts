@@ -22,8 +22,8 @@ describe('retry policy', () => {
     );
   });
 
-  it('never retries a 525, 526 or 4xx other than 429 and 409', () => {
-    for (const status of [400, 401, 402, 403, 404, 422, 525, 526]) {
+  it('never retries a 525, 526, 6xx or 4xx other than 429 and 409', () => {
+    for (const status of [400, 401, 402, 403, 404, 422, 525, 526, 600, 699]) {
       const action = classify(
         {
           status,
@@ -39,6 +39,25 @@ describe('retry policy', () => {
       );
       expect(action.kind).toBe('raise');
     }
+  });
+
+  it('retries 5xx only from 500 through 599', () => {
+    const action = (status: number) =>
+      classify(
+        {
+          status,
+          typedStatus: null,
+          isPost: false,
+          poll: false,
+          retryAfter: null,
+          retryNumber: 1,
+          conflictAttempt: 1,
+          maxRetryWait: 60_000,
+        },
+        () => 0,
+      ).kind;
+    expect(action(599)).toBe('retry');
+    expect(action(600)).toBe('raise');
   });
 
   it('waits out a 409 only when its status is idempotency_key_in_progress', () => {

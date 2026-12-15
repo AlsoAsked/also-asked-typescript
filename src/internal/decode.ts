@@ -107,7 +107,10 @@ function asDate(value: unknown): Date | null {
   ) {
     return null;
   }
-  return new Date(date.getTime() - offsetMinutes * MILLISECONDS_PER_MINUTE);
+  const utc = new Date(date.getTime() - offsetMinutes * MILLISECONDS_PER_MINUTE);
+  const utcYear = utc.getUTCFullYear();
+  // The offset conversion must stay within years 0001 through 9999 (CONTRACT.md, "Responses").
+  return utcYear < 1 || utcYear > 9999 ? null : utc;
 }
 
 function decodeResult(wire: unknown): Result {

@@ -25,7 +25,6 @@ export class SearchState {
   readonly asyncFirst: boolean;
   #searchId: string | null;
   #ambiguous = false;
-  #conflictBudgetExhausted = false;
   #replayed = false;
   #lastSearch: Search | null = null;
   #lastMeta: ResponseMeta | null = null;
@@ -70,11 +69,6 @@ export class SearchState {
     return this.#ambiguous;
   }
 
-  /** Whether the 409 budget ran out, which the outcome-unknown message reports. */
-  get conflictBudgetExhausted(): boolean {
-    return this.#conflictBudgetExhausted;
-  }
-
   /** Whether the server replayed the POST: the search existed already. */
   get replayed(): boolean {
     return this.#replayed;
@@ -98,10 +92,6 @@ export class SearchState {
 
   markAmbiguous(): void {
     this.#ambiguous = true;
-  }
-
-  exhaustConflictBudget(): void {
-    this.#conflictBudgetExhausted = true;
   }
 
   /** Records who the request was, for an error raised later. */
@@ -320,6 +310,15 @@ export class Exchange {
     const state = this.searchState;
     const key = this.spec.idempotencyKey;
     return this.isPost && state?.ambiguous === true && key !== null ? { state, key } : null;
+  }
+
+  /**
+   * Whether the request's last response was the typed `idempotency_key_in_progress` 409, which gives
+   * `SearchOutcomeUnknownError` its 409 message even if a later attempt got no response.
+   */
+  get lastResponseIsConflict(): boolean {
+    const reply = this.lastReply;
+    return reply?.status === 409 && reply.typed.type === 'idempotency_key_in_progress';
   }
 
   /** Returns the facts that identify this request in an error message. */

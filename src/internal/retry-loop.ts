@@ -150,9 +150,6 @@ export class RetryLoop {
       await this.#seams.sleep(sleep, spec.signal);
     }
     if (cut) {
-      if (action.conflict) {
-        search?.state.exhaustConflictBudget();
-      }
       throw this.#errors.deadline(exchange, reply);
     }
   }
@@ -226,7 +223,12 @@ export class RetryLoop {
   }
 
   #raiseIfBounded(exchange: Exchange, reply: Reply | null = null): void {
-    if (exchange.spec.waitBound?.expired() === true) {
+    const waitPassed = exchange.spec.waitBound?.expired() === true;
+    // The 409 budget bounds only a startSearch whose last response was the typed conflict. A sleep that returns
+    // late past it still ends the call before another POST.
+    const conflictPassed =
+      exchange.spec.search?.conflictBound?.expired() === true && exchange.lastResponseIsConflict;
+    if (waitPassed || conflictPassed) {
       throw this.#errors.deadline(exchange, reply);
     }
   }

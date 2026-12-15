@@ -13,6 +13,116 @@ import {
 import { RUNNING, SEARCH, scripted } from './support.ts';
 
 describe('limits on time', () => {
+  it("keeps the 409 message when a conflict sleep returns late past startSearch's budget", async () => {
+    const { client, requests } = scripted(
+      [
+        {
+          status: 409,
+          body: { status: 'idempotency_key_in_progress', message: 'busy' },
+          headers: { 'retry-after': '1' },
+        },
+      ],
+      {},
+      (clock) => ({
+        random: () => 0,
+        sleep: async (ms, signal) => {
+          await clock.sleep(ms + 20_000, signal);
+        },
+      }),
+    );
+    const error = await client.startSearch('x').catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchOutcomeUnknownError);
+    expect(error).toMatchObject({
+      attempts: 1,
+      cause: { name: 'APIError', statusCode: 409 },
+    });
+    expect((error as Error).message).toContain(
+      'another request is still using the idempotency key',
+    );
+    expect((error as Error).message).toContain('6 minutes');
+    expect(requests).toHaveLength(1);
+  });
+
+  it('keeps the 409 message when a conflict sleep returns late past waitTimeout', async () => {
+    const { client, requests } = scripted(
+      [
+        {
+          status: 409,
+          body: { status: 'idempotency_key_in_progress', message: 'busy' },
+          headers: { 'retry-after': '1' },
+        },
+      ],
+      {},
+      (clock) => ({
+        random: () => 0,
+        sleep: async (ms, signal) => {
+          await clock.sleep(ms + 20_000, signal);
+        },
+      }),
+    );
+    const error = await client
+      .performSearch('x', { waitTimeout: 5000 })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchOutcomeUnknownError);
+    expect(error).toMatchObject({
+      attempts: 1,
+      cause: { name: 'APIError', statusCode: 409 },
+    });
+    expect((error as Error).message).toContain(
+      'another request is still using the idempotency key',
+    );
+    expect((error as Error).message).toContain('6 minutes');
+    expect(requests).toHaveLength(1);
+  });
+
+  it('keeps the 409 message when a later retry attempt gets no response', async () => {
+    const { client, requests } = scripted(
+      [
+        {
+          status: 409,
+          body: { status: 'idempotency_key_in_progress', message: 'busy' },
+          headers: { 'retry-after': '1' },
+        },
+        { fault: 'reset' },
+      ],
+      { maxRetries: 0 },
+    );
+    const error = await client.startSearch('x').catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchOutcomeUnknownError);
+    expect(error).toMatchObject({ attempts: 2 });
+    expect((error as Error).message).toContain('after 2 attempts');
+    expect((error as Error).message).toContain(
+      'another request is still using the idempotency key',
+    );
+    expect((error as Error).message).toContain('6 minutes');
+    expect(requests).toHaveLength(2);
+  });
+
+  it('rejects with the signal reason when cancelled during a conflict sleep', async () => {
+    const controller = new AbortController();
+    const { client, requests } = scripted(
+      [
+        {
+          status: 409,
+          body: { status: 'idempotency_key_in_progress', message: 'busy' },
+          headers: { 'retry-after': '2' },
+        },
+      ],
+      {},
+      (clock) => ({
+        random: () => 0,
+        sleep: async (ms, signal) => {
+          clock.at(1000, () => {
+            controller.abort('stop');
+          });
+          await clock.sleep(ms, signal);
+        },
+      }),
+    );
+    await expect(client.startSearch('x', { signal: controller.signal })).rejects.toBe('stop');
+    expect(requests).toHaveLength(1);
+  });
+
   it('ends startSearch with the outcome unknown when its 409 budget is spent', async () => {
     const { client } = scripted([
       {

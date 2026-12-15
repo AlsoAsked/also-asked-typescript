@@ -28,14 +28,15 @@ export class Bound {
 }
 
 /**
- * Whether a 5xx status is retried. 525 and 526 are Cloudflare's failed TLS handshake and invalid certificate
- * toward the origin: a retry meets the same fault, so they are raised at once.
+ * Whether a 5xx status (500 through 599) is retried. 525 and 526 are Cloudflare's failed TLS handshake and
+ * invalid certificate toward the origin: a retry meets the same fault, so they are raised at once. A status of
+ * 600 or more is not a 5xx.
  *
  * @param status - The response's HTTP status.
  * @returns True for a 5xx other than 525 and 526.
  */
 export function isRetryableServerStatus(status: number): boolean {
-  return status >= 500 && status !== 525 && status !== 526;
+  return status >= 500 && status <= 599 && status !== 525 && status !== 526;
 }
 
 /** What the policy decides for one response. */
