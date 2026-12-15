@@ -42,7 +42,7 @@ export interface RateLimit {
 export interface ResponseMeta {
   /** The response's `X-Request-Id`, when it had one. */
   readonly requestId?: string;
-  /** The response's `CF-Ray`, when it had one. */
+  /** The last response's `CF-Ray` header, or an error response's Cloudflare JSON `ray_id`, when it had one. */
   readonly rayId?: string;
   /** The account's credits from `X-AlsoAsked-Credits`, when the response had it. */
   readonly credits?: number;

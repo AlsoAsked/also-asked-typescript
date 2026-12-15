@@ -339,7 +339,7 @@ export class Exchange {
     this.lastReply = reply;
     this.rateLimitRun = reply.status === 429 ? this.rateLimitRun + 1 : 0;
     const requestId = reply.identifier('X-Request-Id');
-    const rayId = reply.identifier('CF-Ray');
+    const rayId = reply.observedRayId();
     if (requestId !== null) {
       this.requestIds.push(requestId);
     }

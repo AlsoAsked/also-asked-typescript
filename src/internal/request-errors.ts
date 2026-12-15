@@ -51,7 +51,13 @@ const PROVES_NO_SEARCH: ReadonlyMap<number, ReadonlySet<string>> = new Map([
  * @returns The metadata.
  */
 export function metaOf(reply: Reply, key: string | null): ResponseMeta {
-  return responseMeta(reply, key ?? undefined, isReplayed(reply.header('Idempotent-Replayed')));
+  const meta = responseMeta(
+    reply,
+    key ?? undefined,
+    isReplayed(reply.header('Idempotent-Replayed')),
+  );
+  const rayId = reply.observedRayId();
+  return rayId === null || meta.rayId === rayId ? meta : { ...meta, rayId };
 }
 
 /**
@@ -85,9 +91,7 @@ function untypedMessage(
         typeof body['error_code'] === 'number' || typeof body['error_code'] === 'string'
           ? String(body['error_code'])
           : 'unknown';
-      const ray =
-        reply.identifier('CF-Ray') ??
-        (typeof body['ray_id'] === 'string' ? body['ray_id'] : 'unknown');
+      const ray = reply.observedRayId() ?? 'unknown';
       if (status === 429 && retryAfter !== null) {
         return `Cloudflare returned error ${code} (${text}). Ray ID ${ray}. Retry after ${seconds(retryAfter)} seconds.`;
       }
@@ -237,19 +241,13 @@ export class RequestErrors {
     exchange: Exchange,
   ): { readonly error: Error; readonly identity: RequestIdentity } {
     const { spec } = exchange;
-    let identity = exchange.identity();
+    const identity = exchange.identity();
     if (reply.isRedirect) {
       return { error: this.unexpected(reply, exchange, { identity }), identity };
     }
     const { type: bodyType, object: body } = reply.typed;
     const retryAfter = this.retryAfter(reply);
-    let meta = metaOf(reply, spec.idempotencyKey);
-    if (meta.rayId === undefined && body !== null && typeof body['ray_id'] === 'string') {
-      meta = { ...meta, rayId: body['ray_id'] };
-      if (identity.rayIds.length === 0) {
-        identity = { ...identity, rayIds: [body['ray_id']] };
-      }
-    }
+    const meta = metaOf(reply, spec.idempotencyKey);
     const classified = classifyResponse(reply, bodyType, body);
     const performedId = exchange.performedSearchId;
     const message =

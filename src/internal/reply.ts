@@ -84,8 +84,20 @@ export class Reply {
    * missing.
    */
   identifier(name: string): string | null {
-    const value = this.header(name);
-    return value === null || value === '' || value.includes(',') ? null : value;
+    return usableIdentifier(this.header(name));
+  }
+
+  /**
+   * Returns the Ray ID an error reports: the usable `CF-Ray` header, or for an error response the Cloudflare JSON
+   * body's `ray_id` when it is a non-empty string without a comma. A 2xx body's `ray_id` is not a Ray ID.
+   */
+  observedRayId(): string | null {
+    const header = this.identifier('CF-Ray');
+    if (header !== null || this.status < 300) {
+      return header;
+    }
+    const value = this.typed.object?.['ray_id'];
+    return typeof value === 'string' ? usableIdentifier(value) : null;
   }
 
   /**
@@ -101,6 +113,11 @@ export class Reply {
     }
     return null;
   }
+}
+
+/** Returns an identifier value when it is non-empty and holds no comma. */
+function usableIdentifier(value: string | null): string | null {
+  return value === null || value === '' || value.includes(',') ? null : value;
 }
 
 /**

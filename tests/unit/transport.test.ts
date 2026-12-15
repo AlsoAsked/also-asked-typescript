@@ -37,6 +37,75 @@ describe('responses', () => {
     await expect(client.getAccount()).rejects.toMatchObject({ rayId: 'abc', rayIds: ['abc'] });
   });
 
+  it('records the Cloudflare body Ray ID of every attempt in order', async () => {
+    const { client } = scripted(
+      [
+        { status: 502, body: { status: 502, error_code: 502, ray_id: 'body-a' } },
+        { status: 502, body: { status: 502, error_code: 502, ray_id: 'body-b' } },
+      ],
+      { maxRetries: 1 },
+    );
+    const error = await client.getAccount().catch((caught: unknown) => caught);
+    expect(error).toMatchObject({
+      rayId: 'body-b',
+      rayIds: ['body-a', 'body-b'],
+      attempts: 2,
+    });
+    expect((error as Error).message).toContain('No request ID; Ray ID body-b');
+  });
+
+  it('keeps a header Ray ID and a later body Ray ID in order', async () => {
+    const { client } = scripted(
+      [
+        {
+          status: 503,
+          body: { status: 503, ray_id: 'ignored-body' },
+          headers: { 'cf-ray': 'header-a' },
+        },
+        { status: 503, body: { status: 503, ray_id: 'body-b' } },
+      ],
+      { maxRetries: 1 },
+    );
+    await expect(client.getAccount()).rejects.toMatchObject({
+      rayId: 'body-b',
+      rayIds: ['header-a', 'body-b'],
+    });
+  });
+
+  it('records a redirect body Ray ID when no CF-Ray header is sent', async () => {
+    const { client } = scripted([
+      {
+        status: 302,
+        body: { status: 302, ray_id: 'redirect-ray' },
+        headers: { location: 'https://elsewhere.example/v1.1/account' },
+      },
+    ]);
+    const error = await client.getAccount().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(UnexpectedResponseError);
+    expect(error).toMatchObject({
+      statusCode: 302,
+      rayId: 'redirect-ray',
+      rayIds: ['redirect-ray'],
+    });
+    expect((error as Error).message).toContain('No request ID; Ray ID redirect-ray');
+  });
+
+  it('validates a body Ray ID like a header and ignores a 2xx body Ray ID', async () => {
+    for (const rayId of ['', 'a,b', false, 1.5, 1, 1.0, 1e3, 12_345]) {
+      const { client } = scripted(
+        [{ status: 502, body: { status: 502, error_code: 502, ray_id: rayId } }],
+        { maxRetries: 0 },
+      );
+      await expect(client.getAccount()).rejects.toMatchObject({ rayIds: [] });
+    }
+    const successBody = scripted([{ status: 200, body: { ray_id: 'ignored' } }], {
+      maxRetries: 0,
+    });
+    const successError = await successBody.client.getAccount().catch((caught: unknown) => caught);
+    expect(successError).toMatchObject({ rayIds: [] });
+    expect(successError).not.toHaveProperty('rayId');
+  });
+
   it('counts a compressed 2xx body that stops short of a JSON document as a cut-off transfer', async () => {
     const encoded = { 'content-encoding': 'gzip' };
     const cut = scripted([{ body: '{"id":"x"', headers: encoded }], { maxRetries: 0 });

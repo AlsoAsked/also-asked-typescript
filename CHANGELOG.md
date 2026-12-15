@@ -29,6 +29,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Fixed
 
+- An error now records a Cloudflare JSON error body's `ray_id` as a Ray ID when the response has no usable `CF-Ray`
+  header, including redirects and every attempt of a retried request. `rayIds` lists one per attempt in order; `rayId`
+  and the message use the last. A 2xx body's `ray_id` is ignored, and an empty, comma-joined or non-string `ray_id`
+  counts as absent.
 - A poll's `429` without a usable `Retry-After` now waits longer after each one in a row (about a second, doubling up
   to 8 s) instead of about a second every time, which sent about 1,600 requests in a 20-minute wait against a limit
   of 200 per 5 minutes. A poll's `429`s still don't count against `maxRetries`.
