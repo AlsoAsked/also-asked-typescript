@@ -1,7 +1,7 @@
 /** The virtual clock, the key seam and the in-process `fetch` that answers from a scenario's exchanges. */
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { CONFORMANCE, type Json, parseTime, replyBody } from './corpus.ts';
+import { apiKeyOf, CONFORMANCE, type Json, parseTime, replyBody } from './corpus.ts';
 
 interface Timer {
   readonly id: number;
@@ -14,6 +14,7 @@ export class VirtualClock {
   wall: number;
   mono = 0;
   readonly sleeps: number[] = [];
+  readonly boundEnds: number[] = [];
   readonly serverOffset: number;
   #timers: Timer[] = [];
   #nextId = 1;
@@ -65,10 +66,31 @@ export class VirtualClock {
     this.setTimer(ms - this.mono, callback);
   }
 
+  /** Notes where the wait and deadline bounds of the calls about to start end, in milliseconds. */
+  watchBounds(calls: readonly Json[]): void {
+    for (const call of calls) {
+      const args: unknown = call?.args;
+      if (args === null || typeof args !== 'object') {
+        continue;
+      }
+      for (const name of ['waitTimeout', 'deadline']) {
+        const bound: unknown = (args as Record<string, unknown>)[name];
+        if (bound === null || typeof bound !== 'object') {
+          continue;
+        }
+        const seconds: unknown = (bound as Record<string, unknown>)['seconds'];
+        if (typeof seconds === 'number') {
+          this.boundEnds.push(this.mono + seconds * 1000);
+        }
+      }
+    }
+  }
+
   async sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
     const wait = Math.max(0, ms);
+    const endsAtBound = this.boundEnds.some((end) => Math.abs(this.mono + wait - end) < 1e-6);
     this.sleeps.push(wait);
-    this.advance(wait > 0 ? wait + this.sleepOverrun : wait, signal);
+    this.advance(wait > 0 && !endsAtBound ? wait + this.sleepOverrun : wait, signal);
     await Promise.resolve();
     if (signal?.aborted === true) {
       throw signal.reason as Error;
@@ -139,6 +161,8 @@ function lowerHeaders(init: RequestInit | undefined): Map<string, string> {
 }
 
 const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const SANDBOX_KEY = apiKeyOf({ client: { apiKey: '$sandboxKey' } });
+const LIVE_KEY = apiKeyOf({ client: { apiKey: '$liveKey' } });
 
 /** The in-process `fetch`: consumes scripted exchanges in order, on virtual time. */
 export class InProcessFetch {
@@ -155,6 +179,8 @@ export class InProcessFetch {
   readonly #lanePositions = new Map<number, number>();
   readonly #laneByKey = new Map<string, number>();
   readonly #laneStarted = new Map<number, number>();
+  readonly #windowStarts = new Map<Json, number>();
+  #steps: Readonly<Record<string, unknown>> = {};
   timeToHeaders: number | null = null;
 
   constructor(scenario: Json, clock: VirtualClock, basePath: string, apiKey: string) {
@@ -163,13 +189,24 @@ export class InProcessFetch {
     this.#basePath = basePath;
     this.#apiKey = apiKey;
     this.exchanges = structuredClone(scenario.exchanges ?? []) as Json[];
+    let windowStart = 0;
     for (const exchange of this.exchanges) {
+      const window = exchange.request?.window;
+      if (window !== undefined && window !== null) {
+        windowStart = Number(window[0]);
+      }
+      this.#windowStarts.set(exchange, windowStart);
       if (exchange.lane !== undefined) {
         const lane = Number(exchange.lane);
         this.#laneExchanges.set(lane, [...(this.#laneExchanges.get(lane) ?? []), exchange]);
         this.#lanePositions.set(lane, 0);
       }
     }
+  }
+
+  /** Shares the recording of each step's outcome with the header-binding checks. */
+  setSteps(steps: Readonly<Record<string, unknown>>): void {
+    this.#steps = steps;
   }
 
   get consumed(): number {
@@ -349,20 +386,40 @@ export class InProcessFetch {
   }
 
   #headerProblems(name: string, actual: string | undefined, wanted: Json): string[] {
-    if (name === 'X-Api-Key' && wanted === '$apiKey') {
-      return actual === this.#apiKey ? [] : [`header ${name} is not the API key`];
-    }
     if (typeof wanted === 'string' && wanted.startsWith('$')) {
-      if (wanted === '$uuid4') {
-        return actual !== undefined && UUID4.test(actual)
-          ? []
-          : [`header ${name} ${actual} is no UUID`];
+      if (actual === undefined) {
+        return [`missing header ${name}`];
       }
-      return [];
+      switch (wanted) {
+        case '$any':
+          return [];
+        case '$apiKey':
+          return actual === this.#apiKey ? [] : [`header ${name} is not the API key`];
+        case '$sandboxKey':
+          return actual === SANDBOX_KEY ? [] : [`header ${name} ${actual} != ${wanted}`];
+        case '$liveKey':
+          return actual === LIVE_KEY ? [] : [`header ${name} ${actual} != ${wanted}`];
+        case '$uuid4':
+          return UUID4.test(actual) ? [] : [`header ${name} ${actual} is no UUID`];
+        default:
+          return [`header ${name} has unknown placeholder ${wanted}`];
+      }
     }
     if (typeof wanted === 'object' && wanted !== null) {
       if ('$ref' in wanted) {
-        return [];
+        if (actual === undefined) {
+          return [`missing header ${name}`];
+        }
+        const ref = String(wanted.$ref);
+        const resolved = this.#resolveBinding(ref);
+        if (!resolved.found) {
+          return [`header ${name} binding ${ref} names a value no step produced`];
+        }
+        const value = resolved.value;
+        if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+          return [`header ${name} binding ${ref} is not a header value`];
+        }
+        return actual === String(value) ? [] : [`header ${name} ${actual} != the value of ${ref}`];
       }
       if ('mediaType' in wanted) {
         return actual?.split(';')[0]?.trim() === wanted.mediaType
@@ -381,6 +438,73 @@ export class InProcessFetch {
       }
     }
     return actual === wanted ? [] : [`header ${name} ${actual} != ${JSON.stringify(wanted)}`];
+  }
+
+  /** Resolves a binding from an earlier step's outcome, meta or the client, or reports it wasn't produced. */
+  #resolveBinding(ref: string): { found: boolean; value?: unknown } {
+    const [root, ...parts] = ref.split('.');
+    if (root === 'client') {
+      if (parts.length !== 1) {
+        return { found: false };
+      }
+      if (parts[0] === 'apiKey') {
+        return { found: true, value: this.#apiKey };
+      }
+      if (parts[0] === 'environment') {
+        const configured = this.#scenario.client?.options?.environment;
+        if (configured !== undefined) {
+          return { found: true, value: configured };
+        }
+        if (this.#apiKey.startsWith('aa-live-')) {
+          return { found: true, value: 'live' };
+        }
+        if (this.#apiKey.startsWith('aa-sandbox-')) {
+          return { found: true, value: 'sandbox' };
+        }
+        return { found: true, value: null };
+      }
+      return { found: false };
+    }
+    const [kind, ...path] = parts;
+    const outcome = root === undefined ? undefined : this.#steps[root];
+    if (outcome === undefined || kind === undefined) {
+      return { found: false };
+    }
+    if (kind === 'error') {
+      return outcome instanceof Error ? this.#pick(outcome, path) : { found: false };
+    }
+    if (outcome instanceof Error) {
+      return { found: false };
+    }
+    if (kind === 'value') {
+      return this.#pick(outcome, path);
+    }
+    if (kind === 'meta') {
+      if (outcome === null || (typeof outcome !== 'object' && typeof outcome !== 'function')) {
+        return { found: false };
+      }
+      const record = outcome as Record<string, unknown>;
+      const meta = 'meta' in record ? record['meta'] : outcome;
+      return meta === null || meta === undefined ? { found: false } : this.#pick(meta, path);
+    }
+    return { found: false };
+  }
+
+  #pick(value: unknown, path: readonly string[]): { found: boolean; value?: unknown } {
+    let current: unknown = value;
+    for (const part of path) {
+      if (current === null || current === undefined || typeof current !== 'object') {
+        return { found: false };
+      }
+      if (!(part in current)) {
+        return { found: false };
+      }
+      current = (current as Record<string, unknown>)[part];
+    }
+    if (current === null || current === undefined) {
+      return { found: false };
+    }
+    return { found: true, value: current };
   }
 
   async #reply(exchange: Json, signal: AbortSignal | undefined): Promise<Response> {
@@ -412,13 +536,10 @@ export class InProcessFetch {
       ((reply.omitHeaders ?? []) as string[]).map((name) => name.toLowerCase()),
     );
     if (!(omitted.has('date') || pairs.some(([name]) => name.toLowerCase() === 'date'))) {
-      let at = this.#clock.wall + this.#clock.serverOffset;
-      if (expected.window !== undefined) {
-        const start =
-          parseTime((this.#scenario.clock?.start as string | undefined) ?? '2026-12-01T12:00:00Z') *
-          1000;
-        at = start + this.#clock.serverOffset + Number(expected.window[0]) * 1000;
-      }
+      const start =
+        parseTime((this.#scenario.clock?.start as string | undefined) ?? '2026-12-01T12:00:00Z') *
+        1000;
+      const at = start + this.#clock.serverOffset + (this.#windowStarts.get(exchange) ?? 0) * 1000;
       pairs.push(['Date', httpDate(at)]);
     }
     let body = replyBody(reply);

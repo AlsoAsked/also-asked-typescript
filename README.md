@@ -292,6 +292,13 @@ Every method that calls the API also takes `signal`, an `AbortSignal` that bound
 `AbortSignal.timeout(60_000)`, for example. A call it ends rejects with the signal's reason, not an SDK error.
 `performSearch()` and `waitForSearch()` take `waitTimeout`, 20 minutes by default.
 
+**Network, proxies and certificate authorities.** Proxy and CA behaviour comes from the runtime's `fetch`, and
+passing `httpClient` is the supported way to change either. Node.js's built-in `fetch` doesn't read `HTTPS_PROXY`
+unless `NODE_USE_ENV_PROXY=1` is set (Node.js 22.21 or later), or you inject a `fetch` that uses a `ProxyAgent` from
+`undici`. Bun and Deno read `HTTPS_PROXY` themselves. On Node.js the SDK trusts the certificate authorities bundled
+with Node.js and those in the file named by `NODE_EXTRA_CA_CERTS`. The conformance wire case records whether the
+runtime used `HTTPS_PROXY`; a proxy is not a requirement.
+
 ## Testing
 
 Use a sandbox key and `environment: Environment.SANDBOX`, so a test can never spend live credits. To test without the

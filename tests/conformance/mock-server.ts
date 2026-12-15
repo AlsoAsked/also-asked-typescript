@@ -50,4 +50,15 @@ export class MockServer {
     const body = await this.#request('GET', '/_mock/closed-port');
     return String(body.baseUrl ?? body.url);
   }
+
+  /** The proxy CONNECT lines the server has seen. */
+  async connects(): Promise<Json[]> {
+    const body = await this.#request('GET', '/_mock/connects');
+    return (body.connects ?? []) as Json[];
+  }
+
+  /** Clears the proxy CONNECT lines the server has seen. */
+  async clearConnects(): Promise<void> {
+    await this.#request('DELETE', '/_mock/connects');
+  }
 }

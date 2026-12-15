@@ -13,6 +13,7 @@ interface Reported {
   reason?: string;
   pass: string[];
   notApplicable?: Record<string, string>;
+  note?: string;
 }
 
 const results: Record<string, RunResult | Reported> = {};
@@ -111,6 +112,7 @@ afterAll(() => {
         status: 'not-applicable',
         reason: Object.values(result.notApplicable).join('; '),
         pass: [],
+        ...(result.note === undefined ? {} : { note: result.note }),
       };
     }
   }
@@ -139,14 +141,16 @@ function merge(key: string, outcome: RunResult | Reported): void {
   }
   const notApplicable = { ...earlier.notApplicable, ...outcome.notApplicable };
   const trace = 'trace' in earlier ? earlier.trace : undefined;
+  const note = outcome.note ?? earlier.note;
   results[key] = {
     status: earlier.status === 'failed' || outcome.status === 'failed' ? 'failed' : 'passed',
-    pass: [...earlier.pass, ...outcome.pass],
+    pass: [...new Set([...earlier.pass, ...outcome.pass])],
     ...(earlier.status === 'failed'
       ? { reason: earlier.reason as string }
       : outcome.reason === undefined
         ? {}
         : { reason: outcome.reason }),
+    ...(note === undefined ? {} : { note }),
     ...(Object.keys(notApplicable).length === 0 ? {} : { notApplicable }),
     ...(trace === undefined ? {} : { trace }),
   };
