@@ -286,7 +286,7 @@ jobs:
       - name: Conformance results
         env:
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: node scripts/check-results.ts
+        run: node scripts/check-results.ts --socket-pass
       - name: Jest project
         env:
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
