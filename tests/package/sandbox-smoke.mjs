@@ -107,7 +107,6 @@ for (const overrides of [{ maxRetries: 0 }, { maxRetryWait: 0 }]) {
   requests = 0;
   const single = makeClient(overrides);
   await expectRejection(single.startSearch('[rate_limit]'), RateLimitError);
-  single.close();
   assert.equal(requests, 1, `[rate_limit] ${JSON.stringify(overrides)} sent ${requests} requests`);
 }
 
@@ -136,5 +135,4 @@ for await (const _summary of client.iterateSearches({ count: 100 })) {
 
 const waited = await client.waitForSearch(slow.id, { waitTimeout: 150_000 });
 assert.equal(waited.isComplete, true, '[timeout] eventually completes');
-client.close();
 console.log('sandbox smoke suite passed');

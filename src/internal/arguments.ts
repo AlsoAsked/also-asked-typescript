@@ -28,6 +28,50 @@ export function rejectUnknownOptions(
   }
 }
 
+/** The per-call limit overrides every method accepts, in milliseconds. */
+export interface CallLimits {
+  readonly requestTimeout?: number | undefined;
+  readonly maxRetries?: number | undefined;
+  readonly maxRetryWait?: number | undefined;
+}
+
+/**
+ * Validates the per-call limit overrides, naming the first invalid argument.
+ *
+ * @param options - The call's options.
+ * @returns The overrides, absent values left undefined.
+ * @throws {@link InvalidArgumentError} for a zero or negative `requestTimeout`, or a negative, non-finite or
+ * non-integer `maxRetries` or `maxRetryWait`.
+ */
+export function validateCallLimits(options: CallLimits): CallLimits {
+  const { requestTimeout, maxRetries, maxRetryWait } = options;
+  if (
+    requestTimeout !== undefined &&
+    (typeof requestTimeout !== 'number' || !Number.isFinite(requestTimeout) || requestTimeout <= 0)
+  ) {
+    throw invalidArgument(
+      'requestTimeout',
+      'requestTimeout must be a finite number of milliseconds above zero.',
+    );
+  }
+  if (
+    maxRetries !== undefined &&
+    (typeof maxRetries !== 'number' || !Number.isInteger(maxRetries) || maxRetries < 0)
+  ) {
+    throw invalidArgument('maxRetries', 'maxRetries must be a non-negative integer.');
+  }
+  if (
+    maxRetryWait !== undefined &&
+    (typeof maxRetryWait !== 'number' || !Number.isFinite(maxRetryWait) || maxRetryWait < 0)
+  ) {
+    throw invalidArgument(
+      'maxRetryWait',
+      'maxRetryWait must be a finite number of milliseconds at least zero.',
+    );
+  }
+  return { requestTimeout, maxRetries, maxRetryWait };
+}
+
 /**
  * Returns the argument error for a local check that failed.
  *

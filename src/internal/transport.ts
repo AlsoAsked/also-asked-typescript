@@ -81,6 +81,9 @@ export class Transport {
     const { spec } = exchange;
     const { body, timeout } = this.#prepare(exchange);
     const facts: AttemptFacts = { sentAt: this.#seams.now(), timeout };
+    this.#config.logger?.(
+      `request ${spec.method} ${spec.path} attempt ${String(exchange.attemptNumber)} (timeout ${String(timeout)} ms)`,
+    );
     this.#seams.onAttempt?.(timeout);
     const controller = new AbortController();
     const signal =

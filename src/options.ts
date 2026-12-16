@@ -42,6 +42,17 @@ export interface ClientOptions {
    * `redirect: 'manual'` and its own `AbortSignal` on every request.
    */
   readonly httpClient?: typeof fetch | undefined;
+  /**
+   * An alias of `httpClient` for an injected `fetch`. Pass only one of `httpClient` and `fetch`; passing both is a
+   * `ConfigurationError`.
+   */
+  readonly fetch?: typeof fetch | undefined;
+  /**
+   * A logging hook for human-readable diagnostics. The SDK calls it synchronously with one string per request
+   * attempt, retry or response; the message never contains the API key or a webhook signing key. Exceptions it
+   * throws are not caught.
+   */
+  readonly logger?: ((message: string) => void) | undefined;
   /** Text appended to the `User-Agent` after a space. */
   readonly userAgentSuffix?: string | undefined;
 }

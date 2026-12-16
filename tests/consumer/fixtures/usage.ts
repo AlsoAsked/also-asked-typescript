@@ -40,6 +40,8 @@ const options: ClientOptions = {
   maxRetries: undefined,
   maxRetryWait: undefined,
   httpClient: undefined,
+  fetch: undefined,
+  logger: undefined,
   userAgentSuffix: undefined,
 };
 const searchOptions: SearchOptions = {
@@ -57,17 +59,45 @@ export const withFetch: AlsoAskedClient = new AlsoAskedClient('aa-sandbox-exampl
   httpClient: fetch,
   environment: Environment.SANDBOX,
 });
+export const withFetchAlias: AlsoAskedClient = new AlsoAskedClient('aa-sandbox-example', {
+  fetch,
+  logger: (message) => {
+    void message;
+  },
+});
+// @ts-expect-error close() was removed from the client.
+export const noClose: unknown = client.close();
 
 export const calls: readonly Promise<unknown>[] = [
   client.getAccount(undefined),
-  client.getAccount({ signal: undefined }),
-  client.listSearches({ page: undefined, count: undefined, signal: undefined }),
-  client.getSearch('abc', { signal: AbortSignal.timeout(timeout) }),
+  client.getAccount({
+    signal: undefined,
+    requestTimeout: undefined,
+    maxRetries: undefined,
+    maxRetryWait: undefined,
+  }),
+  client.listSearches({
+    page: undefined,
+    count: undefined,
+    signal: undefined,
+    requestTimeout: undefined,
+    maxRetries: undefined,
+    maxRetryWait: undefined,
+  }),
+  client.getSearch('abc', {
+    signal: AbortSignal.timeout(timeout),
+    requestTimeout: timeout,
+    maxRetries: 0,
+    maxRetryWait: 0,
+  }),
   client.deleteSearch('abc', undefined),
   client.performSearch('one term', {
     ...searchOptions,
     waitTimeout: undefined,
     signal: undefined,
+    requestTimeout: undefined,
+    maxRetries: undefined,
+    maxRetryWait: undefined,
   }),
   client.performSearch(['a', 'b'], {
     language: Language.ZH_CN,
@@ -76,9 +106,27 @@ export const calls: readonly Promise<unknown>[] = [
     coordinates: { latitude, longitude: 0 },
     idempotencyKey: client.newIdempotencyKey(),
   }),
-  client.performSearch('raw codes', { language: 'iw', region: 'us' }),
-  client.startSearch('a', { ...searchOptions, signal: undefined }),
-  client.waitForSearch('abc', { waitTimeout: undefined, signal: undefined }),
+  client.performSearch('raw codes', {
+    language: 'iw',
+    region: 'us',
+    requestTimeout: timeout,
+    maxRetries: 1,
+    maxRetryWait: timeout,
+  }),
+  client.startSearch('a', {
+    ...searchOptions,
+    signal: undefined,
+    requestTimeout: undefined,
+    maxRetries: undefined,
+    maxRetryWait: undefined,
+  }),
+  client.waitForSearch('abc', {
+    waitTimeout: undefined,
+    signal: undefined,
+    requestTimeout: undefined,
+    maxRetries: undefined,
+    maxRetryWait: undefined,
+  }),
   verifyWebhook(new Uint8Array(), { 'x-alsoasked-signature': 'a' }, 'key'),
   verifyWebhook(request, 'key', { maxBodyBytes: undefined }),
   verifyWebhook(request, 'key'),
@@ -90,7 +138,13 @@ export const webhookRequest: WebhookRequest = request;
 
 export async function walk(): Promise<number> {
   let count = 0;
-  for await (const summary of client.iterateSearches({ page: undefined, count: undefined })) {
+  for await (const summary of client.iterateSearches({
+    page: undefined,
+    count: undefined,
+    requestTimeout: undefined,
+    maxRetries: undefined,
+    maxRetryWait: undefined,
+  })) {
     if (!summary.isDeleted) {
       count += summary.terms.length;
     }

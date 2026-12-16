@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AlsoAskedClient, ConfigurationError, InvalidArgumentError } from '../../src/index.ts';
 import { ACCOUNT, listen, scripted } from './support.ts';
@@ -9,18 +8,6 @@ describe('construction', () => {
     expect(client.newIdempotencyKey()).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
     );
-  });
-
-  it('creates a different idempotency key after close without sending anything', () => {
-    const { client, requests } = scripted([], {}, () => ({ newKey: () => randomUUID() }));
-    const before = client.newIdempotencyKey();
-    client.close();
-    const after = client.newIdempotencyKey();
-    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-    expect(after).toMatch(uuid);
-    expect(after).not.toBe(before);
-    expect(client.newIdempotencyKey()).toMatch(uuid);
-    expect(requests).toHaveLength(0);
   });
 
   it('infers the environment from the key prefix', () => {
@@ -58,30 +45,6 @@ describe('configuration', () => {
     ]) {
       expect(() => new AlsoAskedClient('aa-sandbox-unit0000', options)).toThrow(ConfigurationError);
     }
-  });
-
-  it('refuses every call after close, sending nothing', async () => {
-    const { client, requests } = scripted([{ body: { id: 'x', credits: 1 } }], {}, () => ({
-      newKey: () => randomUUID(),
-    }));
-    client.close();
-    client.close();
-    const closed = expect.objectContaining({
-      name: 'ConfigurationError',
-      message: expect.stringContaining('closed'),
-    });
-    await expect(client.getAccount()).rejects.toThrow(closed);
-    await expect(client.performSearch('a')).rejects.toThrow(closed);
-    await expect(client.startSearch('a')).rejects.toThrow(closed);
-    await expect(client.waitForSearch('abc')).rejects.toThrow(closed);
-    await expect(client.getSearch('abc')).rejects.toThrow(closed);
-    await expect(client.deleteSearch('abc')).rejects.toThrow(closed);
-    await expect(client.listSearches()).rejects.toThrow(closed);
-    expect(() => client.iterateSearches()).toThrow(closed);
-    expect(client.newIdempotencyKey()).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
-    );
-    expect(requests).toHaveLength(0);
   });
 
   it('refuses the base URLs the contract refuses, as written and never trimmed', () => {
@@ -185,13 +148,15 @@ describe('configuration', () => {
       { baseUrl: null },
       { baseUrl: 5 },
       { httpClient: null },
+      { fetch: null },
+      { logger: 'log' },
     ] as never[]) {
       expect(() => new AlsoAskedClient('aa-sandbox-unit0000', options)).toThrow(ConfigurationError);
     }
   });
 
   it('refuses unknown client option names', () => {
-    for (const options of [{ maxRetry: 1 }, { fetch }] as never[]) {
+    for (const options of [{ maxRetry: 1 }, { log: () => undefined }] as never[]) {
       expect(() => new AlsoAskedClient('aa-sandbox-unit0000', options)).toThrow(ConfigurationError);
     }
     expect(() => new AlsoAskedClient('aa-sandbox-unit0000', { maxRetry: 1 } as never)).toThrow(
@@ -226,6 +191,42 @@ describe('configuration', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('accepts fetch as an alias of httpClient, but not both', async () => {
+    let calls = 0;
+    const fakeFetch: typeof fetch = () => {
+      calls += 1;
+      return Promise.resolve(Response.json(ACCOUNT));
+    };
+    const client = new AlsoAskedClient('aa-sandbox-unit0000', { fetch: fakeFetch });
+    expect((await client.getAccount()).credits).toBe(110);
+    expect(calls).toBe(1);
+    expect(
+      () => new AlsoAskedClient('aa-sandbox-unit0000', { httpClient: fakeFetch, fetch: fakeFetch }),
+    ).toThrow(ConfigurationError);
+  });
+
+  it('logs request attempts, responses and retries without the API key', async () => {
+    const messages: string[] = [];
+    const { client } = scripted([{ status: 503, body: 'down' }, { body: ACCOUNT }], {
+      maxRetries: 1,
+      logger: (message) => messages.push(message),
+    });
+    expect((await client.getAccount()).credits).toBe(110);
+    expect(messages.some((message) => message.includes('attempt'))).toBe(true);
+    expect(messages.some((message) => message.includes('response'))).toBe(true);
+    expect(messages.some((message) => message.includes('retry'))).toBe(true);
+    expect(messages.join('\n')).not.toContain('aa-sandbox-unit0000000000000000000000000000');
+  });
+
+  it('does not catch an exception thrown by the logger', async () => {
+    const { client } = scripted([{ body: ACCOUNT }], {
+      logger: () => {
+        throw new Error('logger failed');
+      },
+    });
+    await expect(client.getAccount()).rejects.toThrow('logger failed');
   });
 
   it('refuses a negative, NaN or infinite retry option or duration', () => {

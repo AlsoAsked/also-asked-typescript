@@ -6,13 +6,18 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ## [Unreleased]
 
+### Added
+
+- `logger` takes human-readable request diagnostics without the API key.
+- Every method accepts per-call `requestTimeout`, `maxRetries` and `maxRetryWait` overrides.
+- `fetch` is accepted as an alias of `httpClient`; passing both raises `ConfigurationError`.
+
 ### Changed
 
 - The client refuses to run in a browser, where an API key must never be exposed.
 - Unknown option names passed to the client, a call or `verifyWebhook` now raise an error instead of being ignored.
 - An error from `performSearch` after the search was created is no longer retryable. Its message says to call
   `waitForSearch` instead, so you don't pay for a second search.
-- `close()` now closes the client: later calls raise `ConfigurationError`, and calls already in progress finish.
 - The constructor refuses more invalid base URLs, such as a `/v1` path, an empty port, or plain `http` to a remote host.
 - Runtime options of the wrong type raise `ConfigurationError`, and `fromEnv({ baseUrl })` no longer reads
   `ALSOASKED_BASE_URL`.

@@ -21,39 +21,62 @@ export interface Account {
 // @public
 export class AlsoAskedClient {
     constructor(apiKey: string, options?: ClientOptions);
-    close(): void;
     deleteSearch(searchId: string, options?: {
         readonly signal?: AbortSignal | undefined;
+        readonly requestTimeout?: number | undefined;
+        readonly maxRetries?: number | undefined;
+        readonly maxRetryWait?: number | undefined;
     }): Promise<ResponseMeta>;
     get environment(): Environment | null;
     static fromEnv(options?: ClientOptions): AlsoAskedClient;
     getAccount(options?: {
         readonly signal?: AbortSignal | undefined;
+        readonly requestTimeout?: number | undefined;
+        readonly maxRetries?: number | undefined;
+        readonly maxRetryWait?: number | undefined;
     }): Promise<Account>;
     getSearch(searchId: string, options?: {
         readonly signal?: AbortSignal | undefined;
+        readonly requestTimeout?: number | undefined;
+        readonly maxRetries?: number | undefined;
+        readonly maxRetryWait?: number | undefined;
     }): Promise<Search>;
     iterateSearches(options?: {
         readonly page?: number | undefined;
         readonly count?: number | undefined;
         readonly signal?: AbortSignal | undefined;
+        readonly requestTimeout?: number | undefined;
+        readonly maxRetries?: number | undefined;
+        readonly maxRetryWait?: number | undefined;
     }): AsyncIterableIterator<SearchSummary>;
     listSearches(options?: {
         readonly page?: number | undefined;
         readonly count?: number | undefined;
         readonly signal?: AbortSignal | undefined;
+        readonly requestTimeout?: number | undefined;
+        readonly maxRetries?: number | undefined;
+        readonly maxRetryWait?: number | undefined;
     }): Promise<SearchPage>;
     newIdempotencyKey(): string;
     performSearch(terms: string | readonly string[], options?: SearchOptions & {
         readonly waitTimeout?: number | undefined;
         readonly signal?: AbortSignal | undefined;
+        readonly requestTimeout?: number | undefined;
+        readonly maxRetries?: number | undefined;
+        readonly maxRetryWait?: number | undefined;
     }): Promise<Search>;
     startSearch(terms: string | readonly string[], options?: SearchOptions & {
         readonly signal?: AbortSignal | undefined;
+        readonly requestTimeout?: number | undefined;
+        readonly maxRetries?: number | undefined;
+        readonly maxRetryWait?: number | undefined;
     }): Promise<Search>;
     waitForSearch(searchId: string, options?: {
         readonly waitTimeout?: number | undefined;
         readonly signal?: AbortSignal | undefined;
+        readonly requestTimeout?: number | undefined;
+        readonly maxRetries?: number | undefined;
+        readonly maxRetryWait?: number | undefined;
     }): Promise<Search>;
 }
 
@@ -103,7 +126,9 @@ export class BadRequestError extends APIError {}
 export interface ClientOptions {
     readonly baseUrl?: string | undefined;
     readonly environment?: Environment | undefined;
+    readonly fetch?: typeof fetch | undefined;
     readonly httpClient?: typeof fetch | undefined;
+    readonly logger?: ((message: string) => void) | undefined;
     readonly maxRetries?: number | undefined;
     readonly maxRetryWait?: number | undefined;
     readonly requestTimeout?: number | undefined;

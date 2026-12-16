@@ -273,18 +273,21 @@ console.log(`Credits: ${account.credits}`);
 | `requestTimeout` | 30,000, or 130,000 for `performSearch()` | How long to wait for each response. |
 | `maxRetries` | 2 | Automatic retries. 0 turns them off. |
 | `maxRetryWait` | 60,000 | The longest rate-limit wait the SDK sleeps through before it throws instead. |
-| `httpClient` | the global `fetch` | Your own `fetch`. Pass on the options it is called with: they turn redirects off, and a redirect would send your API key to another host. |
+| `httpClient` | the global `fetch` | Your own `fetch`, also accepted as `fetch`; pass only one of the two. Pass on the options it is called with: they turn redirects off, and a redirect would send your API key to another host. |
+| `logger` | none | A hook called with each request attempt, retry and response message, never with the API key. |
 | `baseUrl` | from the key | Another server, such as a mock. `fromEnv()` also reads `ALSOASKED_BASE_URL`. |
 | `userAgentSuffix` | none | Text added to the `User-Agent` header. |
 
 Every method that calls the API also takes `signal`, an `AbortSignal` that bounds the whole call, retries included:
 `AbortSignal.timeout(60_000)`, for example. A call it ends rejects with the signal's reason, not an SDK error.
 `performSearch()` and `waitForSearch()` take `waitTimeout`, 20 minutes by default.
+Every method also takes `requestTimeout`, `maxRetries` and `maxRetryWait` to override the client's limits for that
+call, including its retries and polls. All durations are in milliseconds.
 
 ## Testing
 
 Use a sandbox key and `environment: Environment.SANDBOX`, so a test can never spend live credits. To test without the
-network, pass a mock `fetch` as `httpClient`. To test your webhook handler, `signWebhookForTesting()` from
+network, pass a mock `fetch` as `httpClient` or `fetch`. To test your webhook handler, `signWebhookForTesting()` from
 `alsoasked/testing` signs a sample body the way AlsoAsked does:
 
 <!-- snippet: sign_webhook -->

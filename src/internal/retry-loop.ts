@@ -18,11 +18,22 @@ export class RetryLoop {
   readonly #transport: Transport;
   readonly #errors: RequestErrors;
   readonly #seams: Seams;
+  readonly #logger: ((message: string) => void) | null;
 
-  constructor(transport: Transport, errors: RequestErrors, seams: Seams) {
+  constructor(
+    transport: Transport,
+    errors: RequestErrors,
+    seams: Seams,
+    logger: ((message: string) => void) | null = null,
+  ) {
     this.#transport = transport;
     this.#errors = errors;
     this.#seams = seams;
+    this.#logger = logger;
+  }
+
+  #log(message: string): void {
+    this.#logger?.(message);
   }
 
   /**
@@ -57,9 +68,17 @@ export class RetryLoop {
   }
 
   async #step(exchange: Exchange, sent: Sent): Promise<Step> {
+    const { spec } = exchange;
     if (sent.kind !== 'none') {
       exchange.record(sent.reply);
       exchange.lastResponseAt = sent.reply.arrivedAt;
+      this.#log(
+        `response ${spec.method} ${spec.path} attempt ${String(exchange.attemptNumber)}: ${String(sent.reply.status)}`,
+      );
+    } else {
+      this.#log(
+        `request ${spec.method} ${spec.path} attempt ${String(exchange.attemptNumber)} failed: ${sent.timedOut ? 'timeout' : 'connection error'}`,
+      );
     }
     exchange.searchState?.remember(exchange.identity());
     if (sent.kind === 'none') {
@@ -147,6 +166,9 @@ export class RetryLoop {
     const ended = bounds.some((bound) => bound?.expired() === true);
     const { sleep, cut } = ended ? { sleep: 0, cut: true } : boundedDelay(action.delay(), bounds);
     if (!ended) {
+      this.#log(
+        `retry ${spec.method} ${spec.path} after ${String(reply.status)} in ${String(sleep)} ms`,
+      );
       await this.#seams.sleep(sleep, spec.signal);
     }
     if (cut) {
@@ -173,6 +195,11 @@ export class RetryLoop {
     const { sleep, cut } = boundedDelay(backoff(exchange.retryNumber, this.#seams.random()), [
       spec.waitBound,
     ]);
+    if (!cut) {
+      this.#log(
+        `retry ${spec.method} ${spec.path} after ${sent.kind === 'partial' ? String(sent.reply.status) : 'connection error'} in ${String(sleep)} ms`,
+      );
+    }
     await this.#seams.sleep(sleep, spec.signal);
     if (cut) {
       throw this.#errors.deadline(exchange, sent.kind === 'partial' ? sent.reply : null);

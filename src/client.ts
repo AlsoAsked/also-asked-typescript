@@ -2,8 +2,10 @@ import type { Environment } from './enums.ts';
 import { RateLimitError } from './errors/api.ts';
 import { ConfigurationError } from './errors/base.ts';
 import {
+  type CallLimits,
   rejectNullInputs,
   rejectUnknownOptions,
+  validateCallLimits,
   validateCoordinates,
   validateIdempotencyKey,
   validateInteger,
@@ -56,6 +58,9 @@ const SEARCH_OPTION_NAMES = [
   'idempotencyKey',
   'waitTimeout',
   'signal',
+  'requestTimeout',
+  'maxRetries',
+  'maxRetryWait',
 ] as const;
 
 /**
@@ -90,7 +95,6 @@ export class AlsoAskedClient {
   readonly #seams: Seams;
   readonly #errors: RequestErrors;
   readonly #loop: RetryLoop;
-  #closed = false;
 
   /**
    * Creates a client. The key is never read from the environment implicitly; use {@link AlsoAskedClient.fromEnv}
@@ -115,7 +119,12 @@ export class AlsoAskedClient {
     seams.observeConfig?.(this.#config);
     this.#seams = seams;
     this.#errors = new RequestErrors(this.#config.apiKey);
-    this.#loop = new RetryLoop(new Transport(this.#config, seams), this.#errors, seams);
+    this.#loop = new RetryLoop(
+      new Transport(this.#config, seams),
+      this.#errors,
+      seams,
+      this.#config.logger,
+    );
   }
 
   /**
@@ -156,33 +165,14 @@ export class AlsoAskedClient {
   }
 
   /**
-   * Closes the client: every later call raises `ConfigurationError` before sending anything, while a call already
-   * in progress finishes, including its retries and wait polls. The next page of a lazy `iterateSearches` walk is a
-   * new call, so it raises `ConfigurationError` too. Optional, since the client uses the runtime's `fetch` (or the
-   * injected one, which it leaves open) and holds no connections.
-   */
-  close(): void {
-    this.#closed = true;
-  }
-
-  /** Throws the closed client's error, so a call after `close()` sends nothing. */
-  #ensureOpen(): void {
-    if (this.#closed) {
-      throw makeError(
-        ConfigurationError,
-        'The client is closed; create a new client to send requests.',
-      );
-    }
-  }
-
-  /**
    * Gets the account the API key belongs to.
    *
    * @remarks
    * Under the defaults it can block for about 2.5 minutes to the last response headers; pass a `signal` to bound
    * it.
    *
-   * @param options - `signal` cancels the call.
+   * @param options - `signal` cancels the call; `requestTimeout`, `maxRetries` and `maxRetryWait` override the
+   * client's limits for this call.
    * @returns The account, with `meta`.
    * @example
    * ```ts
@@ -190,14 +180,26 @@ export class AlsoAskedClient {
    * console.log(`${account.credits} credits left`);
    * ```
    */
-  async getAccount(options?: { readonly signal?: AbortSignal | undefined }): Promise<Account> {
-    this.#ensureOpen();
-    rejectUnknownOptions(options, ['signal']);
-    const outcome = await this.#send({
-      method: 'GET',
-      path: '/account',
-      signal: options?.signal,
-    });
+  async getAccount(options?: {
+    /** Cancels the call. */
+    readonly signal?: AbortSignal | undefined;
+    /** The limit for each attempt of this call, in milliseconds; the client's `requestTimeout` when unset. */
+    readonly requestTimeout?: number | undefined;
+    /** Retries of each request of this call; the client's `maxRetries` when unset. */
+    readonly maxRetries?: number | undefined;
+    /** The longest 429 `Retry-After` this call sleeps through, in milliseconds; the client's `maxRetryWait` when unset. */
+    readonly maxRetryWait?: number | undefined;
+  }): Promise<Account> {
+    rejectUnknownOptions(options, ['signal', 'requestTimeout', 'maxRetries', 'maxRetryWait']);
+    const limits = validateCallLimits(options ?? {});
+    const outcome = await this.#send(
+      {
+        method: 'GET',
+        path: '/account',
+        signal: options?.signal,
+      },
+      limits,
+    );
     return readAccount(this.#errors, outcome);
   }
 
@@ -208,7 +210,8 @@ export class AlsoAskedClient {
    * Under the defaults it can block for about 2.5 minutes to the last response headers; pass a `signal` to bound
    * it.
    *
-   * @param options - `page` (server default 1), `count` (server default 10, 1 to 100) and `signal`.
+   * @param options - `page` (server default 1), `count` (server default 10, 1 to 100), `signal` and the per-call
+   * limit overrides.
    * @returns The page, with `meta.rateLimit` for pacing.
    * @example
    * ```ts
@@ -225,9 +228,22 @@ export class AlsoAskedClient {
     readonly count?: number | undefined;
     /** Cancels the call. */
     readonly signal?: AbortSignal | undefined;
+    /** The limit for each attempt of the call, in milliseconds; the client's `requestTimeout` when unset. */
+    readonly requestTimeout?: number | undefined;
+    /** Retries of each request of the call; the client's `maxRetries` when unset. */
+    readonly maxRetries?: number | undefined;
+    /** The longest 429 `Retry-After` the call sleeps through, in milliseconds; the client's `maxRetryWait` when unset. */
+    readonly maxRetryWait?: number | undefined;
   }): Promise<SearchPage> {
-    this.#ensureOpen();
-    rejectUnknownOptions(options, ['page', 'count', 'signal']);
+    rejectUnknownOptions(options, [
+      'page',
+      'count',
+      'signal',
+      'requestTimeout',
+      'maxRetries',
+      'maxRetryWait',
+    ]);
+    const limits = validateCallLimits(options ?? {});
     validateInteger('page', options?.page);
     validateInteger('count', options?.count);
     const query: string[] = [];
@@ -237,12 +253,15 @@ export class AlsoAskedClient {
     if (options?.count !== undefined) {
       query.push(`count=${String(options.count)}`);
     }
-    const outcome = await this.#send({
-      method: 'GET',
-      path: '/search',
-      query: query.length > 0 ? `?${query.join('&')}` : '',
-      signal: options?.signal,
-    });
+    const outcome = await this.#send(
+      {
+        method: 'GET',
+        path: '/search',
+        query: query.length > 0 ? `?${query.join('&')}` : '',
+        signal: options?.signal,
+      },
+      limits,
+    );
     return readPage(this.#errors, outcome);
   }
 
@@ -254,7 +273,8 @@ export class AlsoAskedClient {
    * search's body has no total bound except the `signal`.
    *
    * @param searchId - The search ID.
-   * @param options - `signal` cancels the call.
+   * @param options - `signal` cancels the call; `requestTimeout`, `maxRetries` and `maxRetryWait` override the
+   * client's limits for this call.
    * @returns The search, with `meta`.
    * @throws {@link NotFoundError} when the search isn't in the search history.
    * @example
@@ -265,15 +285,27 @@ export class AlsoAskedClient {
    */
   async getSearch(
     searchId: string,
-    options?: { readonly signal?: AbortSignal | undefined },
+    options?: {
+      /** Cancels the call. */
+      readonly signal?: AbortSignal | undefined;
+      /** The limit for each attempt of this call, in milliseconds; the client's `requestTimeout` when unset. */
+      readonly requestTimeout?: number | undefined;
+      /** Retries of each request of this call; the client's `maxRetries` when unset. */
+      readonly maxRetries?: number | undefined;
+      /** The longest 429 `Retry-After` this call sleeps through, in milliseconds; the client's `maxRetryWait` when unset. */
+      readonly maxRetryWait?: number | undefined;
+    },
   ): Promise<Search> {
-    this.#ensureOpen();
-    rejectUnknownOptions(options, ['signal']);
-    const outcome = await this.#send({
-      method: 'GET',
-      path: `/search/${encodeURIComponent(validateSearchId(searchId))}`,
-      signal: options?.signal,
-    });
+    rejectUnknownOptions(options, ['signal', 'requestTimeout', 'maxRetries', 'maxRetryWait']);
+    const limits = validateCallLimits(options ?? {});
+    const outcome = await this.#send(
+      {
+        method: 'GET',
+        path: `/search/${encodeURIComponent(validateSearchId(searchId))}`,
+        signal: options?.signal,
+      },
+      limits,
+    );
     return readSearch(this.#errors, outcome);
   }
 
@@ -285,7 +317,8 @@ export class AlsoAskedClient {
    * it.
    *
    * @param searchId - The search ID.
-   * @param options - `signal` cancels the call.
+   * @param options - `signal` cancels the call; `requestTimeout`, `maxRetries` and `maxRetryWait` override the
+   * client's limits for this call.
    * @returns The DELETE response's metadata.
    * @example
    * ```ts
@@ -294,17 +327,29 @@ export class AlsoAskedClient {
    */
   async deleteSearch(
     searchId: string,
-    options?: { readonly signal?: AbortSignal | undefined },
+    options?: {
+      /** Cancels the call. */
+      readonly signal?: AbortSignal | undefined;
+      /** The limit for each attempt of this call, in milliseconds; the client's `requestTimeout` when unset. */
+      readonly requestTimeout?: number | undefined;
+      /** Retries of each request of this call, including its confirming GET; the client's `maxRetries` when unset. */
+      readonly maxRetries?: number | undefined;
+      /** The longest 429 `Retry-After` this call sleeps through, in milliseconds; the client's `maxRetryWait` when unset. */
+      readonly maxRetryWait?: number | undefined;
+    },
   ): Promise<ResponseMeta> {
-    this.#ensureOpen();
-    rejectUnknownOptions(options, ['signal']);
+    rejectUnknownOptions(options, ['signal', 'requestTimeout', 'maxRetries', 'maxRetryWait']);
+    const limits = validateCallLimits(options ?? {});
     const valid = validateSearchId(searchId);
-    const { meta } = await this.#send({
-      method: 'DELETE',
-      path: `/search/${encodeURIComponent(valid)}`,
-      deleteSearchId: valid,
-      signal: options?.signal,
-    });
+    const { meta } = await this.#send(
+      {
+        method: 'DELETE',
+        path: `/search/${encodeURIComponent(valid)}`,
+        deleteSearchId: valid,
+        signal: options?.signal,
+      },
+      limits,
+    );
     return meta;
   }
 
@@ -335,7 +380,8 @@ export class AlsoAskedClient {
    * @param terms - One term or a non-empty list, sent in order and never trimmed or de-duplicated. Identical terms
    * are a `ValidationError` from the server (422); it trims each term and merges only terms that have then become
    * equal, so match queries by `query.term`.
-   * @param options - The search inputs, `waitTimeout` and `signal`.
+   * @param options - The search inputs, `waitTimeout`, `signal` and the per-call `requestTimeout`, `maxRetries` and
+   * `maxRetryWait` overrides.
    * @returns The complete search (`success`, `no_results` or `error`).
    * @example
    * ```ts
@@ -352,6 +398,12 @@ export class AlsoAskedClient {
       readonly waitTimeout?: number | undefined;
       /** Cancels the call; it doesn't stop or refund the search. */
       readonly signal?: AbortSignal | undefined;
+      /** The limit for each attempt of the call, in milliseconds; the client's `requestTimeout` when unset. */
+      readonly requestTimeout?: number | undefined;
+      /** Retries of each request of the call, including its polls; the client's `maxRetries` when unset. */
+      readonly maxRetries?: number | undefined;
+      /** The longest 429 `Retry-After` the call sleeps through, in milliseconds; the client's `maxRetryWait` when unset. */
+      readonly maxRetryWait?: number | undefined;
     },
   ): Promise<Search> {
     return await this.#performOrStart(terms, options ?? {}, 'perform');
@@ -375,7 +427,8 @@ export class AlsoAskedClient {
    * started search has no wait bound.
    *
    * @param terms - One term or a non-empty list, sent in order and never trimmed or de-duplicated.
-   * @param options - The search inputs and `signal`.
+   * @param options - The search inputs, `signal` and the per-call `requestTimeout`, `maxRetries` and `maxRetryWait`
+   * overrides.
    * @returns The search as created, usually still running.
    * @example
    * ```ts
@@ -389,6 +442,12 @@ export class AlsoAskedClient {
     options?: SearchOptions & {
       /** Cancels the call; it doesn't stop or refund the search. */
       readonly signal?: AbortSignal | undefined;
+      /** The limit for each attempt of the call, in milliseconds; the client's `requestTimeout` when unset. */
+      readonly requestTimeout?: number | undefined;
+      /** Retries of each request of the call; the client's `maxRetries` when unset. */
+      readonly maxRetries?: number | undefined;
+      /** The longest 429 `Retry-After` the call sleeps through, in milliseconds; the client's `maxRetryWait` when unset. */
+      readonly maxRetryWait?: number | undefined;
     },
   ): Promise<Search> {
     return await this.#performOrStart(terms, options ?? {}, 'start');
@@ -403,7 +462,8 @@ export class AlsoAskedClient {
    * the first GET's time to headers or its body read, so a `waitTimeout` of 0 still reads the search once.
    *
    * @param searchId - The search ID.
-   * @param options - `waitTimeout` and `signal`.
+   * @param options - `waitTimeout`, `signal` and the per-call `requestTimeout`, `maxRetries` and `maxRetryWait`
+   * overrides.
    * @returns The complete search.
    * @throws {@link SearchWaitTimeoutError} when `waitTimeout` passes while the search is still running.
    * @throws {@link SearchDeletedError} when the search is deleted.
@@ -420,16 +480,28 @@ export class AlsoAskedClient {
       readonly waitTimeout?: number | undefined;
       /** Cancels the wait; it doesn't stop the search. */
       readonly signal?: AbortSignal | undefined;
+      /** The limit for each attempt of the wait, in milliseconds; the client's `requestTimeout` when unset. */
+      readonly requestTimeout?: number | undefined;
+      /** Retries of each request of the wait; the client's `maxRetries` when unset. */
+      readonly maxRetries?: number | undefined;
+      /** The longest 429 `Retry-After` the wait sleeps through, in milliseconds; the client's `maxRetryWait` when unset. */
+      readonly maxRetryWait?: number | undefined;
     },
   ): Promise<Search> {
-    this.#ensureOpen();
-    rejectUnknownOptions(options, ['waitTimeout', 'signal']);
+    rejectUnknownOptions(options, [
+      'waitTimeout',
+      'signal',
+      'requestTimeout',
+      'maxRetries',
+      'maxRetryWait',
+    ]);
+    const limits = validateCallLimits(options ?? {});
     const valid = validateSearchId(searchId);
     validateSignal(options?.signal);
     const waitTimeout = validateWaitTimeout(options?.waitTimeout);
     const state = SearchState.resume(valid, this.#seams.now());
     const waitBound = new Bound(waitTimeout ?? WAIT_TIMEOUT, () => this.#seams.monotonic());
-    return await this.#wait(valid, state, waitBound, options?.signal, true);
+    return await this.#wait(valid, state, waitBound, options?.signal, true, limits);
   }
 
   /**
@@ -440,7 +512,8 @@ export class AlsoAskedClient {
    * carry no `meta`; to pace a large walk, use {@link AlsoAskedClient.listSearches}. A 429 beyond
    * `maxRetryWait` raises `RateLimitError` with the `page` to resume from.
    *
-   * @param options - `page` to start from, `count` per request (default 100) and `signal`.
+   * @param options - `page` to start from, `count` per request (default 100), `signal` and the per-call limit
+   * overrides.
    * @returns The searches.
    * @example
    * ```ts
@@ -456,21 +529,35 @@ export class AlsoAskedClient {
     readonly count?: number | undefined;
     /** Cancels the walk. */
     readonly signal?: AbortSignal | undefined;
+    /** The limit for each attempt of each page, in milliseconds; the client's `requestTimeout` when unset. */
+    readonly requestTimeout?: number | undefined;
+    /** Retries of each page request of the walk; the client's `maxRetries` when unset. */
+    readonly maxRetries?: number | undefined;
+    /** The longest 429 `Retry-After` each page sleeps through, in milliseconds; the client's `maxRetryWait` when unset. */
+    readonly maxRetryWait?: number | undefined;
   }): AsyncIterableIterator<SearchSummary> {
-    this.#ensureOpen();
-    rejectUnknownOptions(options, ['page', 'count', 'signal']);
+    rejectUnknownOptions(options, [
+      'page',
+      'count',
+      'signal',
+      'requestTimeout',
+      'maxRetries',
+      'maxRetryWait',
+    ]);
+    const limits = validateCallLimits(options ?? {});
     const page = options?.page;
     const count = options?.count;
     validateInteger('page', page);
     validateInteger('count', count);
     validateSignal(options?.signal);
-    return this.#walkSearches(page ?? 1, count ?? ITERATE_SEARCHES_COUNT, options?.signal);
+    return this.#walkSearches(page ?? 1, count ?? ITERATE_SEARCHES_COUNT, options?.signal, limits);
   }
 
   async *#walkSearches(
     firstPage: number,
     count: number,
     signal: AbortSignal | undefined,
+    limits: CallLimits,
   ): AsyncIterableIterator<SearchSummary> {
     let page = firstPage;
     const seen = new Set<string>();
@@ -478,7 +565,7 @@ export class AlsoAskedClient {
     while (more) {
       let result: SearchPage;
       try {
-        result = await this.listSearches({ page, count, signal });
+        result = await this.listSearches({ page, count, signal, ...limits });
       } catch (error) {
         if (error instanceof RateLimitError && error.page === undefined) {
           setFields(error, { page });
@@ -500,7 +587,7 @@ export class AlsoAskedClient {
    * Creates an idempotency key (a UUID v4) to store before the call, so a retry can send it again.
    *
    * @remarks
-   * It sends nothing and stays usable after `close()`.
+   * It sends nothing.
    *
    * @returns The key.
    * @example
@@ -512,16 +599,17 @@ export class AlsoAskedClient {
     return validateIdempotencyKey(this.#seams.newKey());
   }
 
-  /** Sends a request with the client's limits for whatever the call doesn't set. */
-  async #send(input: RequestInput): ReturnType<RetryLoop['request']> {
+  /** Sends a request with the call's overrides, or the client's limits, for whatever the call doesn't set. */
+  async #send(input: RequestInput, limits: CallLimits = {}): ReturnType<RetryLoop['request']> {
     validateSignal(input.signal);
+    const requestTimeout = limits.requestTimeout ?? this.#config.requestTimeout;
     return await this.#loop.request(
       requestSpec(
         {
-          requestTimeout: this.#config.requestTimeout ?? REQUEST_TIMEOUT_OTHER,
-          timeoutIsDefault: this.#config.requestTimeout === null,
-          maxRetries: this.#config.maxRetries,
-          maxRetryWait: this.#config.maxRetryWait,
+          requestTimeout: requestTimeout ?? REQUEST_TIMEOUT_OTHER,
+          timeoutIsDefault: requestTimeout === null,
+          maxRetries: limits.maxRetries ?? this.#config.maxRetries,
+          maxRetryWait: limits.maxRetryWait ?? this.#config.maxRetryWait,
         },
         input,
       ),
@@ -533,12 +621,16 @@ export class AlsoAskedClient {
     options: SearchOptions & {
       readonly waitTimeout?: number | undefined;
       readonly signal?: AbortSignal | undefined;
+      readonly requestTimeout?: number | undefined;
+      readonly maxRetries?: number | undefined;
+      readonly maxRetryWait?: number | undefined;
     },
     mode: 'perform' | 'start',
   ): Promise<Search> {
-    this.#ensureOpen();
     const waiting = mode === 'perform';
     rejectUnknownOptions(options, SEARCH_OPTION_NAMES);
+    const { signal, waitTimeout, requestTimeout, maxRetries, maxRetryWait, ...rest } = options;
+    const limits = validateCallLimits({ requestTimeout, maxRetries, maxRetryWait });
     rejectNullInputs(options);
     const values = validateTerms(terms);
     validateInteger('depth', options.depth);
@@ -547,39 +639,44 @@ export class AlsoAskedClient {
         ? this.newIdempotencyKey()
         : validateIdempotencyKey(options.idempotencyKey);
     const coordinates = validateCoordinates(options.coordinates);
-    const { signal, waitTimeout, ...inputs } = options;
     // Only a call that waits has a wait timeout; `startSearch` ignores one passed from JavaScript.
     const waitLimit = waiting ? validateWaitTimeout(waitTimeout) : undefined;
     const { body, inputs: sent } = searchBody(values, {
-      ...inputs,
+      ...rest,
       ...(coordinates === undefined ? {} : { coordinates }),
     });
     const seams = this.#seams;
     const state = SearchState.start(key, sent, seams.now(), !waiting || values.length > 1);
     const monotonic = (): number => seams.monotonic();
     const waitBound = new Bound(waitLimit ?? WAIT_TIMEOUT, monotonic);
-    const outcome = await this.#send({
-      method: 'POST',
-      path: '/search',
-      body,
-      idempotencyKey: key,
-      search: SearchCall.post(
-        state,
-        asyncDecider(waitBound),
-        waiting ? null : new Bound(START_SEARCH_CONFLICT_BUDGET, monotonic),
-      ),
-      // `startSearch` has no wait bound: `maxRetries`, `maxRetryWait` and its 409 budget bound it.
-      waitBound: waiting ? waitBound : null,
-      signal,
-      requestTimeout:
-        this.#config.requestTimeout ??
-        (waiting && values.length === 1 ? REQUEST_TIMEOUT_SYNC_POST : REQUEST_TIMEOUT_OTHER),
-    });
+    const configuredTimeout = limits.requestTimeout ?? this.#config.requestTimeout;
+    const outcome = await this.#send(
+      {
+        method: 'POST',
+        path: '/search',
+        body,
+        idempotencyKey: key,
+        search: SearchCall.post(
+          state,
+          asyncDecider(waitBound),
+          waiting ? null : new Bound(START_SEARCH_CONFLICT_BUDGET, monotonic),
+        ),
+        // `startSearch` has no wait bound: `maxRetries`, `maxRetryWait` and its 409 budget bound it.
+        waitBound: waiting ? waitBound : null,
+        signal,
+        requestTimeout:
+          configuredTimeout ??
+          (waiting && values.length === 1 ? REQUEST_TIMEOUT_SYNC_POST : REQUEST_TIMEOUT_OTHER),
+        timeoutIsDefault:
+          limits.requestTimeout === undefined && this.#config.requestTimeout === null,
+      },
+      limits,
+    );
     const { search, finished } = startedSearch(this.#errors, outcome, state, waiting);
     if (finished) {
       return search;
     }
-    return await this.#wait(search.id, state, waitBound, signal, false);
+    return await this.#wait(search.id, state, waitBound, signal, false, limits);
   }
 
   /** Polls a search the state knows until it is complete; the first poll comes at once or after the first gap. */
@@ -589,6 +686,7 @@ export class AlsoAskedClient {
     waitBound: Bound,
     signal: AbortSignal | undefined,
     pollFirstAtOnce: boolean,
+    limits: CallLimits,
   ): Promise<Search> {
     const seams = this.#seams;
     let pollIndex = 0;
@@ -614,16 +712,18 @@ export class AlsoAskedClient {
           throw waitTimedOut(state, searchId, this.#config.apiKey);
         }
       }
-      const outcome = await this.#send({
-        method: 'GET',
-        path: `/search/${encodeURIComponent(searchId)}`,
-        requestTimeout: this.#config.requestTimeout ?? REQUEST_TIMEOUT_OTHER,
-        search: SearchCall.pollOf(state),
-        idempotencyKey: state.idempotencyKey,
-        waitBound,
-        firstAttemptUnbounded: firstGet,
-        signal,
-      });
+      const outcome = await this.#send(
+        {
+          method: 'GET',
+          path: `/search/${encodeURIComponent(searchId)}`,
+          search: SearchCall.pollOf(state),
+          idempotencyKey: state.idempotencyKey,
+          waitBound,
+          firstAttemptUnbounded: firstGet,
+          signal,
+        },
+        limits,
+      );
       firstGet = false;
       completed = polledSearch(this.#errors, outcome, state);
     }

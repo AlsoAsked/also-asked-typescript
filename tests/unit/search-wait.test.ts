@@ -3,7 +3,6 @@ import {
   APIConnectionError,
   APIError,
   APITimeoutError,
-  ConfigurationError,
   InvalidArgumentError,
   NotFoundError,
   RateLimitError,
@@ -13,7 +12,7 @@ import {
   ServerError,
   UnexpectedResponseError,
 } from '../../src/index.ts';
-import { ACCOUNT, RUNNING, SEARCH, type Step, scripted } from './support.ts';
+import { RUNNING, SEARCH, type Step, scripted } from './support.ts';
 
 describe('limits on time', () => {
   it("keeps the 409 message when a conflict sleep returns late past startSearch's budget", async () => {
@@ -681,6 +680,9 @@ describe('search inputs from JavaScript', () => {
         coordinates: { latitude: 1, longitude: 2, altitude: 3 },
         idempotencyKey: 'key',
         waitTimeout: 5000,
+        requestTimeout: 5000,
+        maxRetries: 0,
+        maxRetryWait: 0,
       } as never)
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SearchOutcomeUnknownError);
@@ -751,70 +753,5 @@ describe('a wait that ends while a body is being read', () => {
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SearchWaitTimeoutError);
     expect(error).toMatchObject({ requestId: 'poll-1', credits: 70 });
-  });
-});
-
-describe('closing during a call', () => {
-  it('finishes a performSearch wait after close and makes its next poll', async () => {
-    let active: { close(): void } | undefined;
-    const run = scripted([{ body: RUNNING }, { body: SEARCH }], {}, (clock) => ({
-      sleep: async (ms, signal) => {
-        active?.close();
-        await clock.sleep(ms, signal);
-      },
-    }));
-    active = run.client;
-    const search = await run.client.performSearch('x');
-    expect(search).toMatchObject({ id: SEARCH.id, isComplete: true });
-    expect(run.requests).toHaveLength(2);
-    await expect(run.client.getAccount()).rejects.toBeInstanceOf(ConfigurationError);
-  });
-
-  it('finishes a waitForSearch poll after close', async () => {
-    let active: { close(): void } | undefined;
-    const run = scripted([{ body: RUNNING }, { body: SEARCH }], {}, (clock) => ({
-      sleep: async (ms, signal) => {
-        active?.close();
-        await clock.sleep(ms, signal);
-      },
-    }));
-    active = run.client;
-    const search = await run.client.waitForSearch(SEARCH.id);
-    expect(search).toMatchObject({ id: SEARCH.id, isComplete: true });
-    expect(run.requests).toHaveLength(2);
-  });
-
-  it('finishes a retry after close', async () => {
-    let active: { close(): void } | undefined;
-    const run = scripted(
-      [
-        {
-          status: 503,
-          body: 'down',
-          before: () => {
-            active?.close();
-          },
-        },
-        { body: ACCOUNT },
-      ],
-      { maxRetries: 1 },
-    );
-    active = run.client;
-    expect((await run.client.getAccount()).credits).toBe(110);
-    expect(run.requests).toHaveLength(2);
-  });
-
-  it('raises ConfigurationError at the next iterateSearches page after close', async () => {
-    const { client, requests } = scripted([
-      { body: { results: [{ id: 'search-a' }], total: 2, page: 1 } },
-    ]);
-    const iterator = client.iterateSearches({ count: 1 });
-    const first = await iterator.next();
-    expect(first).toMatchObject({ done: false, value: { id: 'search-a' } });
-    client.close();
-    const error = await iterator.next().catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(ConfigurationError);
-    expect((error as Error).message).toContain('closed');
-    expect(requests).toHaveLength(1);
   });
 });

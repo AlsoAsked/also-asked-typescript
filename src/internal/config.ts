@@ -24,6 +24,8 @@ const CLIENT_OPTIONS = [
   'maxRetries',
   'maxRetryWait',
   'httpClient',
+  'fetch',
+  'logger',
   'userAgentSuffix',
 ] as const;
 
@@ -37,6 +39,7 @@ export interface ClientConfig {
   readonly maxRetryWait: number;
   readonly userAgent: string;
   readonly httpClient: typeof fetch | null;
+  readonly logger: ((message: string) => void) | null;
 }
 
 function configurationError(message: string): ConfigurationError {
@@ -331,8 +334,17 @@ export function makeConfig(apiKey: string, options: ClientOptions): ClientConfig
   const maxRetries = configuredMaxRetries ?? MAX_RETRIES;
   const suffix = options.userAgentSuffix;
   validateUserAgentSuffix(suffix);
+  if (options.httpClient !== undefined && options.fetch !== undefined) {
+    throw configurationError('Pass only one of httpClient or fetch.');
+  }
   if (options.httpClient !== undefined && typeof options.httpClient !== 'function') {
     throw configurationError('httpClient must be a fetch function.');
+  }
+  if (options.fetch !== undefined && typeof options.fetch !== 'function') {
+    throw configurationError('fetch must be a fetch function.');
+  }
+  if (options.logger !== undefined && typeof options.logger !== 'function') {
+    throw configurationError('logger must be a function.');
   }
   const environment = resolveEnvironment(apiKey, options);
   let baseUrl: string;
@@ -352,6 +364,7 @@ export function makeConfig(apiKey: string, options: ClientOptions): ClientConfig
     maxRetries,
     maxRetryWait,
     userAgent: userAgent(suffix),
-    httpClient: options.httpClient ?? null,
+    httpClient: options.httpClient ?? options.fetch ?? null,
+    logger: options.logger ?? null,
   };
 }

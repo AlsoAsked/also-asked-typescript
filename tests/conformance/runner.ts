@@ -306,11 +306,15 @@ async function callOne(
       return await client.startSearch(terms as string | string[], withSignal(rest));
     }
     case 'op.getAccount':
-      return await client.getAccount(withSignal({}));
-    case 'op.getSearch':
-      return await client.getSearch(args['searchId'] as string, withSignal({}));
-    case 'op.deleteSearch':
-      return await client.deleteSearch(args['searchId'] as string, withSignal({}));
+      return await client.getAccount(withSignal(args));
+    case 'op.getSearch': {
+      const { searchId, ...rest } = args;
+      return await client.getSearch(searchId as string, withSignal(rest));
+    }
+    case 'op.deleteSearch': {
+      const { searchId, ...rest } = args;
+      return await client.deleteSearch(searchId as string, withSignal(rest));
+    }
     case 'op.listSearches':
       return await client.listSearches(withSignal(args));
     case 'helper.waitForSearch': {
@@ -328,9 +332,6 @@ async function callOne(
       return client.newIdempotencyKey();
     case 'helper.sampleWebhookBody':
       return { sha256: createHash('sha256').update(sampleWebhookBody()).digest('hex') };
-    case 'method.close':
-      client.close();
-      return null;
     case 'helper.verifyWebhook':
     case 'helper.verifyWebhook.request': {
       const vector = loadVector(String(args['vector']));
@@ -369,21 +370,22 @@ const SEARCH_ARGUMENTS = [
   'idempotencyKey',
 ] as const;
 
+const CALL_LIMIT_ARGUMENTS = ['requestTimeout', 'maxRetries', 'maxRetryWait'] as const;
+
 const CALL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
-  'op.performSearch': [...SEARCH_ARGUMENTS, 'waitTimeout', 'deadline'],
-  'op.startSearch': [...SEARCH_ARGUMENTS, 'deadline'],
-  'op.getAccount': ['deadline'],
-  'op.getSearch': ['searchId', 'deadline'],
-  'op.deleteSearch': ['searchId', 'deadline'],
-  'op.listSearches': ['page', 'count', 'deadline'],
-  'helper.waitForSearch': ['searchId', 'waitTimeout', 'deadline'],
-  'helper.iterateSearches': ['page', 'count', 'deadline'],
+  'op.performSearch': [...SEARCH_ARGUMENTS, 'waitTimeout', 'deadline', ...CALL_LIMIT_ARGUMENTS],
+  'op.startSearch': [...SEARCH_ARGUMENTS, 'deadline', ...CALL_LIMIT_ARGUMENTS],
+  'op.getAccount': ['deadline', ...CALL_LIMIT_ARGUMENTS],
+  'op.getSearch': ['searchId', 'deadline', ...CALL_LIMIT_ARGUMENTS],
+  'op.deleteSearch': ['searchId', 'deadline', ...CALL_LIMIT_ARGUMENTS],
+  'op.listSearches': ['page', 'count', 'deadline', ...CALL_LIMIT_ARGUMENTS],
+  'helper.waitForSearch': ['searchId', 'waitTimeout', 'deadline', ...CALL_LIMIT_ARGUMENTS],
+  'helper.iterateSearches': ['page', 'count', 'deadline', ...CALL_LIMIT_ARGUMENTS],
   'helper.newIdempotencyKey': [],
   'helper.verifyWebhook': ['vector'],
   'helper.verifyWebhook.request': ['vector'],
   'helper.signWebhookForTesting': ['vector'],
   'helper.sampleWebhookBody': [],
-  'method.close': [],
 };
 
 /** Rejects an argument the concept doesn't take, so a misspelt input can't be silently ignored. */
@@ -1357,7 +1359,6 @@ export async function runScenario(
     const connects = await options.server.connects();
     note = `HTTPS_PROXY ${connects.length === 0 ? 'was not used' : 'was used'}`;
   }
-  client.close();
   const outcome = result(failures, setup.passName, note);
   if (failures.length === 0 && fake !== undefined) {
     outcome.trace = traceOf(fake, played);
