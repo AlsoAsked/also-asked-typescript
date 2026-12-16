@@ -1,8 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { version as nodeVersion, release } from 'node:process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { VERSION } from '../../src/version.ts';
+import { checkEntry, checkWithScript, observationDocument, stopChecker } from './checker.ts';
 import {
   CONFORMANCE,
   CORPUS_PRESENT,
@@ -16,7 +14,7 @@ import {
   webhookVectorCases,
 } from './corpus.ts';
 import { MockServer } from './mock-server.ts';
-import { checkVector, type RunResult, runScenario } from './runner.ts';
+import { observeScenario, observeVector, type RunResult } from './runner.ts';
 
 const passes = parsePasses(process.env['ALSOASKED_PASSES']);
 interface Reported {
@@ -28,6 +26,11 @@ interface Reported {
 }
 
 const results: Record<string, RunResult | Reported> = {};
+const observationsByPass = new Map<string, Record<string, unknown>>();
+const vectorObservations = new Map<'raw' | 'request', Record<string, unknown>>([
+  ['raw', {}],
+  ['request', {}],
+]);
 const server = new MockServer();
 const skips = new Map<string, string>(
   (readJson(`${ROOT}conformance-skips.json`) as { id: string; reason: string }[]).map((item) => [
@@ -80,45 +83,48 @@ function unmetRequirement(
   return undefined;
 }
 
-function git(...args: string[]): string {
-  return execFileSync('git', ['-C', `${ROOT}conformance`, ...args], { encoding: 'utf8' }).trim();
-}
-
-/** The tag at the submodule's commit; a shallow CI checkout may not have it, so the remote is asked. */
-function contractTag(): string {
-  try {
-    return git('describe', '--tags', '--exact-match');
-  } catch {
-    const head = git('rev-parse', 'HEAD');
-    try {
-      const tags = git('ls-remote', '--tags', 'origin').split('\n');
-      const peeled = tags.find((line) => line.startsWith(head) && line.endsWith('^{}'));
-      const plain = tags.find((line) => line.startsWith(head));
-      const line = peeled ?? plain;
-      if (line !== undefined) {
-        return (line.split('\t')[1] ?? '').replace('refs/tags/', '').replace('^{}', '');
-      }
-    } catch {
-      // No network or no origin: record the commit below instead of losing the results file.
-    }
-    return head;
-  }
-}
-
 beforeAll(async () => {
   if (CORPUS_PRESENT && (passes.includes('socket') || passes.includes('wire'))) {
     await server.start();
   }
 });
 
-afterAll(() => {
+afterAll(async () => {
   server.stop();
   if (!CORPUS_PRESENT) {
+    stopChecker();
     return;
+  }
+  try {
+    for (const [pass, observations] of observationsByPass) {
+      if (Object.keys(observations).length === 0) {
+        continue;
+      }
+      const checked = checkWithScript(
+        pass,
+        observationDocument(observations, pass === 'socket' ? 'socket' : 'in-process'),
+      );
+      for (const [key, entry] of Object.entries(checked.results as Record<string, RunResult>)) {
+        merge(key, entry);
+      }
+    }
+    for (const [form, observations] of vectorObservations) {
+      if (Object.keys(observations).length === 0) {
+        continue;
+      }
+      const checked = checkWithScript(
+        `webhooks-${form}`,
+        observationDocument(observations, 'in-process'),
+      );
+      for (const [key, entry] of Object.entries(checked.results as Record<string, RunResult>)) {
+        merge(key, entry);
+      }
+    }
+  } finally {
+    stopChecker();
   }
   const output = process.env['ALSOASKED_RESULTS'] ?? `${ROOT}.cache/results.json`;
   mkdirSync(`${ROOT}.cache`, { recursive: true });
-  const contract = contractTag();
   // A result whose every pass was left out is wholly not-applicable, with the reason of the pass it needed.
   for (const [key, result] of Object.entries(results)) {
     if (
@@ -134,15 +140,16 @@ afterAll(() => {
       };
     }
   }
+  const identity = observationDocument({}, 'in-process');
   writeFileSync(
     output,
     `${JSON.stringify(
       {
-        sdk: LANGUAGE,
-        sdkVersion: VERSION,
-        contract,
-        contractCommit: git('rev-parse', 'HEAD'),
-        runtime: `${release.name} ${nodeVersion.slice(1)}`,
+        sdk: identity.sdk,
+        sdkVersion: identity.sdkVersion,
+        contract: identity.contract,
+        contractCommit: identity.contractCommit,
+        runtime: identity.runtime,
         results,
       },
       null,
@@ -202,7 +209,7 @@ it(presenceName, (context) => {
 /** A pattern for a failure reason that opens with the expectation key, as `tools/check_results.py` requires. */
 function controlKey(key: string): RegExp {
   return new RegExp(
-    `^(?:[scp][0-9]+: )?(?:expected )?(?:(?:meta|error)\\.)?${key}(?![A-Za-z0-9])`,
+    `^(?:(?:[scp][0-9]+|exchange x[0-9]+): )?(?:expected )?(?:(?:meta|error)\\.)?${key}(?![A-Za-z0-9])`,
     'u',
   );
 }
@@ -258,10 +265,17 @@ describe('scenarios', () => {
               merge(key, { status: 'passed', pass: [], notApplicable: { [pass]: unmet } });
               return;
             }
-            const outcome = await runScenario(entry.id, caseEntry?.name, {
+            const observation = await observeScenario(entry.id, caseEntry?.name, {
               pass,
               server: pass === 'socket' ? server : undefined,
             });
+            let observations = observationsByPass.get(pass);
+            if (observations === undefined) {
+              observations = {};
+              observationsByPass.set(pass, observations);
+            }
+            observations[key] = observation;
+            const outcome = (await checkEntry(key, observation)) as RunResult;
             merge(key, outcome);
             if (tags.includes('negative-control')) {
               expect(outcome.status).toBe('failed');
@@ -290,15 +304,17 @@ describe('webhook vectors', () => {
     },
   );
   if (CORPUS_PRESENT) {
-    for (const { name, vector, form } of webhookVectorCases()) {
+    for (const { name, form } of webhookVectorCases()) {
       it(`${name} (${form})`, async () => {
-        const failures = await checkVector(vector, form);
-        merge(`webhook-vector/${name}`, {
-          status: failures.length === 0 ? 'passed' : 'failed',
-          pass: ['in-process'],
-          ...(failures.length === 0 ? {} : { reason: failures.slice(0, 8).join('; ') }),
-        });
-        expect(failures).toEqual([]);
+        const key = `webhook-vector/${name}`;
+        const observation = await observeVector(name, form);
+        const observations = vectorObservations.get(form);
+        if (observations !== undefined) {
+          observations[key] = observation;
+        }
+        const outcome = (await checkEntry(key, observation)) as RunResult;
+        merge(key, outcome);
+        expect(outcome.status).toBe('passed');
       });
     }
   }

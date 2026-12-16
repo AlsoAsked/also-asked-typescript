@@ -1,6 +1,5 @@
-/** Runs one scenario in process (virtual time) or through the mock server, and returns its result entry. */
+/** Drives the SDK through scenarios and vectors and records raw observations for the central checker. */
 import { createHash } from 'node:crypto';
-import { inspect } from 'node:util';
 import { AlsoAskedClient, withSeams } from '../../src/client.ts';
 import type { WebhookEvent } from '../../src/index.ts';
 import type { ClientConfig } from '../../src/internal/config.ts';
@@ -8,11 +7,10 @@ import { defaultsDump } from '../../src/internal/defaults.ts';
 import { realSeams, type Seams } from '../../src/internal/seams.ts';
 import { sampleWebhookBody, signWebhookForTesting } from '../../src/testing.ts';
 import { verifyWebhookAt } from '../../src/webhooks.ts';
-import { CAUSE_KEYS, causeKeyFailure, leakedSecret, observedError, shownText } from './checks.ts';
+import { displayForms, secretForms, serialisedFields } from './checks.ts';
 import {
   apiKeyOf,
   DEFAULT_CLOCK_START,
-  fill,
   type Json,
   loadScenario,
   loadVector,
@@ -21,24 +19,14 @@ import {
 } from './corpus.ts';
 import { InProcessFetch, KeySeam, VirtualClock } from './inprocess.ts';
 import type { MockServer } from './mock-server.ts';
-import {
-  errorClass,
-  match,
-  missing,
-  normaliseError,
-  normaliseMeta,
-  normaliseValue,
-} from './normalise.ts';
+import { errorClass, normaliseError, normaliseMeta, normaliseValue } from './normalise.ts';
 
 export interface RunResult {
-  status: 'passed' | 'failed';
+  status: string;
   pass: string[];
   reason?: string;
-  /** Something a runtime condition records without failing the run, such as whether HTTPS_PROXY was used. */
   note?: string;
-  /** The normalised trace of an in-process run that passed (CONTRACT.md, "Runners"). */
   trace?: Json;
-  /** The passes a runtime condition left out, each with its reason. */
   notApplicable?: Record<string, string>;
 }
 
@@ -104,6 +92,8 @@ function pickBinding(value: unknown, path: readonly string[]): { found: boolean;
   return { found: true, value: current };
 }
 
+class BindingError extends Error {}
+
 /** Resolves a step argument binding from an earlier step's value, error or meta. */
 function resolveBinding(
   ref: string,
@@ -143,7 +133,7 @@ function resolveArg(value: Json, steps: Readonly<Record<string, Json>>): Json {
       const ref = String(value.$ref);
       const resolved = resolveBinding(ref, steps);
       if (!resolved.found) {
-        throw new Error(`binding ${ref} names a value no step produced`);
+        throw new BindingError(`binding ${ref} names a value no step produced`);
       }
       return resolved.value;
     }
@@ -283,6 +273,106 @@ async function runVector(
   }
 }
 
+class Cancelled {
+  readonly kind = 'cancelled';
+}
+
+function runtimeType(value: unknown): string {
+  if (value === null) {
+    return 'null';
+  }
+  if (value === undefined) {
+    return 'undefined';
+  }
+  if (typeof value === 'object' || typeof value === 'function') {
+    const name = (value as { constructor?: { name?: string } }).constructor?.name;
+    if (name !== undefined && name !== '') {
+      return name;
+    }
+  }
+  return typeof value;
+}
+
+function isResponseMeta(value: unknown): boolean {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record['replayed'] !== 'boolean') {
+    return false;
+  }
+  return Object.keys(record).every((name) =>
+    ['requestId', 'rayId', 'credits', 'rateLimit', 'idempotencyKey', 'replayed'].includes(name),
+  );
+}
+
+function metaOf(value: unknown): { hasMeta: boolean; meta: Json } {
+  if (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    'meta' in value
+  ) {
+    const meta = (value as Record<string, unknown>)['meta'];
+    return {
+      hasMeta: true,
+      meta: meta === null || meta === undefined ? null : normaliseMeta(meta as Json),
+    };
+  }
+  if (isResponseMeta(value)) {
+    return { hasMeta: true, meta: normaliseMeta(value as Json) };
+  }
+  if (runtimeType(value) === 'SearchSummaryModel') {
+    return { hasMeta: true, meta: null };
+  }
+  return { hasMeta: false, meta: null };
+}
+
+function observeError(error: unknown, expected: Json | undefined): Json {
+  const want: Json = expected?.error ?? {};
+  const observation: Json = {
+    kind: 'error',
+    type: runtimeType(error),
+    error: normaliseError(error),
+    cause:
+      error instanceof Error && error.cause !== undefined && error.cause !== null ? true : null,
+  };
+  if (want.secretsAbsent === true) {
+    observation.strings = secretForms(error);
+  }
+  if ('serialisedKeeps' in want || 'serialisedDrops' in want) {
+    observation.serialised = serialisedFields(error);
+  }
+  return observation;
+}
+
+function observeOutcome(outcome: unknown, expected: Json | undefined): Json {
+  if (outcome instanceof Cancelled) {
+    return { kind: 'cancelled', type: 'Cancelled' };
+  }
+  if (outcome instanceof BindingError) {
+    return { kind: 'binding-error', type: 'BindingError', message: outcome.message };
+  }
+  if (outcome instanceof Error) {
+    return observeError(outcome, expected);
+  }
+  const observation: Json = {
+    kind: 'value',
+    type: runtimeType(outcome),
+    value: normaliseValue(outcome),
+  };
+  const meta = metaOf(outcome);
+  observation.hasMeta = meta.hasMeta;
+  observation.meta = meta.meta;
+  const want: Json = expected ?? {};
+  if (want.secretsAbsent === true) {
+    observation.strings = secretForms(outcome);
+  }
+  if ('stringFormsOmit' in want) {
+    observation.displayStrings = displayForms(outcome);
+  }
+  return observation;
+}
+
 async function callOne(
   call: string,
   rawArgs: Json,
@@ -401,380 +491,25 @@ function validateArguments(call: string, args: Readonly<Record<string, Json>>): 
   }
 }
 
-/**
- * Runs a webhook vector through a form and returns what differs from its expectation: the event's fields, or the
- * error's fields, message and secrets through the step matcher, and that a rejected body stops being read.
- */
-export async function checkVector(vector: Json, form: 'raw' | 'request'): Promise<string[]> {
+/** Runs one webhook vector through one form and records its raw observation. */
+export async function observeVector(name: string, form: 'raw' | 'request'): Promise<Json> {
+  const vector = loadVector(name);
   const outcome = await runVector(vector, form);
   const expected: Json = vector.expect;
-  const reads = vectorReadFailures(vector, outcome);
-  if ('event' in expected) {
-    const failures =
-      outcome.value instanceof Error
-        ? [`event: got ${errorClass(outcome.value)}: ${outcome.value.message}`]
-        : missing(normaliseValue(outcome.value), expected.event, 'event');
-    return [...failures, ...reads];
+  const outcomeExpected: Json =
+    'error' in expected ? { error: expected.error } : { value: expected.event };
+  const observation: Json = {
+    kind: 'vector',
+    pass: 'in-process',
+    outcome: observeOutcome(outcome.value, outcomeExpected),
+  };
+  if (vector.reads !== undefined && outcome.reads !== undefined) {
+    observation.reads = {
+      maxChunksRead: Number(outcome.reads.chunksRead),
+      cancelled: outcome.reads.cancelled === true,
+    };
   }
-  if (!(outcome.value instanceof Error)) {
-    return [`error: expected ${expected.error.class}, got an event`, ...reads];
-  }
-  const failures = checkError('', outcome.value, expected.error, {}, [vectorKey(vector)]).map(
-    (failure) => `error: ${failure}`,
-  );
-  return [...failures, ...reads];
-}
-
-/** The vector's `reads` expectations a request-form outcome must meet, whether it produced an event or an error. */
-function vectorReadFailures(vector: Json, outcome: { reads?: Json }): string[] {
-  const failures: string[] = [];
-  if (vector.reads?.cancelled === true && outcome.reads?.cancelled !== true) {
-    failures.push('reads: the body was not cancelled');
-  }
-  const maxChunks = vector.reads?.maxChunksRead;
-  if (maxChunks !== undefined && Number(outcome.reads?.chunksRead) > Number(maxChunks)) {
-    failures.push(`reads: ${outcome.reads?.chunksRead} chunks read, over ${maxChunks}`);
-  }
-  return failures;
-}
-
-function secretForms(error: unknown, depth = 0): string[] {
-  const forms: string[] = [];
-  try {
-    forms.push(String(error), inspect(error, { depth: 6, showHidden: true }));
-  } catch {
-    // An unprintable value has no form to leak.
-  }
-  try {
-    forms.push(JSON.stringify(error) ?? '');
-  } catch {
-    // A circular value isn't serialised.
-  }
-  if (error instanceof Error && error.cause !== undefined && depth < 6) {
-    forms.push(...secretForms(error.cause, depth + 1));
-  }
-  return forms;
-}
-
-function repeatedSentences(message: string): string[] {
-  const sentences = message
-    .split(/(?<=[.!?])\s+/u)
-    .map((part) => part.trim())
-    .filter((part) => part !== '');
-  return [...new Set(sentences)]
-    .filter((sentence) => sentences.filter((item) => item === sentence).length > 1)
-    .map((sentence) => `message repeats ${JSON.stringify(sentence)}`);
-}
-
-/**
- * A scenario's `pattern`, with search semantics. A leading `(?i)`, RE2's flag group, which ECMAScript has no syntax
- * for, becomes the `i` flag; CONTRACT.md ("Scenario sources") asks for the syntax the two share, and
- * `options/wait-timeout-refused` and `options/wait-timeout-non-finite` use it all the same.
- */
-function scenarioPattern(pattern: string): RegExp {
-  return pattern.startsWith('(?i)') ? new RegExp(pattern.slice(4), 'iu') : new RegExp(pattern, 'u');
-}
-
-const ERROR_EXPECTATION_KEYS: ReadonlySet<string> = new Set([
-  'class',
-  'type',
-  'statusCode',
-  'retryable',
-  'reason',
-  'requestId',
-  'rayId',
-  'requestIds',
-  'rayIds',
-  'attempts',
-  'fieldErrors',
-  'searchId',
-  'page',
-  'idempotencyKey',
-  'retryBefore',
-  'firstSentAt',
-  'retryAfter',
-  'rateLimit',
-  'credits',
-  'contentType',
-  'bodyExcerptLength',
-  'location',
-  'argument',
-  'fields',
-  'present',
-  'absent',
-  'messageContains',
-  'messageNotContains',
-  'secretsAbsent',
-  ...CAUSE_KEYS,
-]);
-
-function stepPrefix(stepId: string): string {
-  return stepId === '' ? '' : `${stepId}: `;
-}
-
-/** Checks the error a step must have raised: its class, fields, message and that no secret leaked into it. */
-function checkError(
-  stepId: string,
-  actual: unknown,
-  want: Json,
-  values: Readonly<Record<string, string>>,
-  secrets: readonly string[],
-): string[] {
-  const prefix = stepPrefix(stepId);
-  if (!(actual instanceof Error)) {
-    return [`${prefix}expected error ${want.class}, got ${typeof actual}`];
-  }
-  const failures: string[] = [];
-  const unknown = Object.keys(want as Record<string, Json>).filter(
-    (key) => !ERROR_EXPECTATION_KEYS.has(key),
-  );
-  if (unknown.length > 0) {
-    failures.push(`${prefix}unknown error expectation key ${unknown.join(', ')}`);
-  }
-  const dump = normaliseError(actual);
-  if (dump.class !== want.class) {
-    failures.push(`${prefix}class ${dump.class} != ${want.class}`);
-  }
-  const skip = new Set([
-    'class',
-    'messageContains',
-    'messageNotContains',
-    'present',
-    'absent',
-    'fields',
-    'secretsAbsent',
-    'bodyExcerptLength',
-    'argument',
-    ...CAUSE_KEYS,
-  ]);
-  for (const [key, value] of Object.entries(want as Record<string, Json>)) {
-    if (!ERROR_EXPECTATION_KEYS.has(key)) {
-      continue;
-    }
-    if (!(skip.has(key) || match(dump[key], value))) {
-      failures.push(`${prefix}${key} ${JSON.stringify(dump[key])} != ${JSON.stringify(value)}`);
-    }
-  }
-  if (
-    'bodyExcerptLength' in want &&
-    Array.from(String(dump.bodyExcerpt ?? '')).length !== want.bodyExcerptLength
-  ) {
-    failures.push(`${prefix}bodyExcerpt length != ${want.bodyExcerptLength}`);
-  }
-  if ('argument' in want) {
-    const wanted: Json = want.argument;
-    const ok =
-      typeof wanted === 'string'
-        ? dump.argument === fill(wanted, values)
-        : scenarioPattern(String(wanted.pattern)).test(String(dump.argument));
-    if (!ok) {
-      failures.push(`${prefix}argument ${dump.argument} != ${JSON.stringify(wanted)}`);
-    }
-  }
-  for (const [name, value] of Object.entries((want.fields ?? {}) as Record<string, Json>)) {
-    if (!match(dump[name], value)) {
-      failures.push(
-        `${prefix}field ${name} ${JSON.stringify(dump[name])} != ${JSON.stringify(value)}`,
-      );
-    }
-  }
-  const observed = observedError(actual, dump.searchInputs);
-  for (const key of CAUSE_KEYS.filter((name) => name in want)) {
-    const problem = causeKeyFailure(key, want[key], observed);
-    if (problem !== null) {
-      failures.push(`${prefix}${key}: ${problem}`);
-    }
-  }
-  for (const name of (want.present ?? []) as string[]) {
-    if (dump[name] === null || dump[name] === undefined) {
-      failures.push(`${prefix}present ${name} missing`);
-    }
-  }
-  for (const name of (want.absent ?? []) as string[]) {
-    if (dump[name] !== null && dump[name] !== undefined) {
-      failures.push(`${prefix}absent ${name} present`);
-    }
-  }
-  failures.push(...checkMessage(stepId, actual, dump, want, values));
-  if (want.secretsAbsent === true && leakedSecret(secretForms(actual), secrets) !== null) {
-    failures.push(`${prefix}secretsAbsent: a secret appears in the error's forms`);
-  }
-  return failures;
-}
-
-/** Checks the error message against the scenario's required and forbidden text, and for repeated sentences. */
-function checkMessage(
-  stepId: string,
-  actual: Error,
-  dump: Json,
-  want: Json,
-  values: Readonly<Record<string, string>>,
-): string[] {
-  const failures: string[] = [];
-  const prefix = stepPrefix(stepId);
-  const message = String(dump.message);
-  const stepValues = valuesFor(actual, values);
-  for (const text of (want.messageContains ?? []) as string[]) {
-    const part = fill(text, stepValues);
-    if (!message.includes(part)) {
-      failures.push(`${prefix}message lacks ${JSON.stringify(part)}`);
-    }
-  }
-  for (const text of (want.messageNotContains ?? []) as string[]) {
-    if (message.includes(fill(text, stepValues))) {
-      failures.push(`${prefix}message contains ${JSON.stringify(text)}`);
-    }
-  }
-  failures.push(...repeatedSentences(message).map((problem) => `${prefix}${problem}`));
-  return failures;
-}
-
-const META_EXPECTATION_KEYS: ReadonlySet<string> = new Set([
-  'requestId',
-  'rayId',
-  'credits',
-  'rateLimit',
-  'idempotencyKey',
-  'replayed',
-  'present',
-  'absent',
-]);
-
-const META_FIELD_KEYS: ReadonlySet<string> = new Set([
-  'requestId',
-  'rayId',
-  'credits',
-  'rateLimit',
-  'retryAfter',
-  'idempotencyKey',
-]);
-
-/** Checks the response metadata of a step's value against the scenario's `meta` expectation. */
-function checkMeta(stepId: string, actual: unknown, want: Json): string[] {
-  const rawMeta = (actual as Json)?.meta ?? actual;
-  if (rawMeta === null || rawMeta === undefined) {
-    return [`${stepId}: meta missing`];
-  }
-  const failures: string[] = [];
-  const unknown = Object.keys(want as Record<string, Json>).filter(
-    (key) => !META_EXPECTATION_KEYS.has(key),
-  );
-  if (unknown.length > 0) {
-    failures.push(`${stepId}: unknown meta expectation key ${unknown.join(', ')}`);
-  }
-  for (const list of ['present', 'absent'] as const) {
-    for (const name of (want[list] ?? []) as string[]) {
-      if (!META_FIELD_KEYS.has(name)) {
-        failures.push(`${stepId}: meta.${list} names unknown field ${name}`);
-      }
-    }
-  }
-  const dump = normaliseMeta(rawMeta);
-  for (const name of (want.present ?? []) as string[]) {
-    if (!META_FIELD_KEYS.has(name)) {
-      continue;
-    }
-    if (dump[name] === null || dump[name] === undefined) {
-      failures.push(`${stepId}: meta.${name} missing`);
-    }
-  }
-  for (const name of (want.absent ?? []) as string[]) {
-    if (!META_FIELD_KEYS.has(name)) {
-      continue;
-    }
-    if (name === 'replayed' && dump[name] === false) {
-      continue;
-    }
-    if (dump[name] !== null && dump[name] !== undefined) {
-      failures.push(`${stepId}: meta.${name} present`);
-    }
-  }
-  for (const [name, value] of Object.entries(want as Record<string, Json>)) {
-    if (
-      name !== 'present' &&
-      name !== 'absent' &&
-      META_EXPECTATION_KEYS.has(name) &&
-      !match(dump[name], value)
-    ) {
-      failures.push(`${stepId}: meta.${name} mismatch`);
-    }
-  }
-  return failures;
-}
-
-/** Checks a step's value against the scenario's `value`, and that the named fields stay out of its string forms. */
-function checkValue(
-  stepId: string,
-  actual: unknown,
-  expected: Json,
-  secrets: readonly string[],
-): string[] {
-  const failures = missing(normaliseValue(actual), expected.value, stepId);
-  const forms = [String(actual), inspect(actual, { depth: 6 }), JSON.stringify(actual) ?? ''];
-  const named = ((expected.stringFormsOmit ?? []) as string[]).map((name) => [
-    name,
-    String((actual as Json)?.[name] ?? ''),
-  ]);
-  for (const [name, text] of named) {
-    if (shownText(forms, [text ?? '']) !== null) {
-      failures.unshift(`${stepId}: stringFormsOmit: ${name} appears in a string form`);
-    }
-  }
-  if (expected.secretsAbsent === true && leakedSecret(forms, secrets) !== null) {
-    failures.push(`${stepId}: secretsAbsent: a secret appears in the value's forms`);
-  }
-  return failures;
-}
-
-const OUTCOME_KEYS: ReadonlySet<string> = new Set([
-  'error',
-  'cancelled',
-  'value',
-  'meta',
-  'stringFormsOmit',
-  'secretsAbsent',
-]);
-
-function checkOutcome(
-  stepId: string,
-  actual: unknown,
-  expected: Json,
-  secrets: readonly string[],
-  values: Readonly<Record<string, string>>,
-  cancelReason?: unknown,
-): string[] {
-  const unknown = Object.keys(expected as object).filter((key) => !OUTCOME_KEYS.has(key));
-  if (unknown.length > 0) {
-    return [`${stepId}: unknown expectation key ${unknown.join(', ')}`];
-  }
-  if ('error' in expected) {
-    return checkError(stepId, actual, expected.error, values, secrets);
-  }
-  if ('cancelled' in expected) {
-    // The call must reject with the reason of the signal the runner aborted, not with some other error.
-    return cancelReason === undefined || actual !== cancelReason
-      ? [`${stepId}: expected cancellation, got ${errorClass(actual)}`]
-      : [];
-  }
-  if (actual instanceof Error) {
-    return [`${stepId}: unexpected error ${errorClass(actual)}: ${actual.message}`];
-  }
-  return [
-    ...('meta' in expected ? checkMeta(stepId, actual, expected.meta) : []),
-    ...('value' in expected ? checkValue(stepId, actual, expected, secrets) : []),
-  ];
-}
-
-function valuesFor(error: unknown, base: Readonly<Record<string, string>>): Record<string, string> {
-  const fields = error as Record<string, unknown>;
-  const out: Record<string, string> = { ...base };
-  if (typeof fields['idempotencyKey'] === 'string') {
-    out['idempotencyKey'] = fields['idempotencyKey'];
-  }
-  if (typeof fields['searchId'] === 'string') {
-    out['searchId'] = fields['searchId'];
-  }
-  return out;
+  return observation;
 }
 
 /**
@@ -915,15 +650,12 @@ function basePathOf(baseUrl: string): string {
   return new URL(baseUrl).pathname.replace(/\/$/u, '');
 }
 
-function constructFailures(
+function constructObservation(
   scenario: Json,
   expected: Json,
   placeholders: Readonly<Record<string, string>>,
   seams: Seams,
-): string[] {
-  const failures: string[] = [];
-  const secret = apiKeyOf(scenario);
-  let client: AlsoAskedClient | undefined;
+): Json {
   let resolved: ClientConfig | undefined;
   const observing: Seams = {
     ...seams,
@@ -931,29 +663,31 @@ function constructFailures(
       resolved = config;
     },
   };
+  let client: AlsoAskedClient;
   try {
     client = buildClient(scenario, placeholders, observing, undefined);
   } catch (error) {
-    if (!('error' in expected)) {
-      return [`unexpected construction error ${String(error)}`];
-    }
-    const want: Json = expected.error;
-    return checkError('c1', error, want, {}, [secret]);
+    return observeError(error, expected);
   }
   if ('error' in expected) {
-    return ['c1: construction succeeded'];
+    return { kind: 'value', type: 'AlsoAskedClient' };
   }
-  // The defaults are the constructed client's own resolved options, read through its configuration seam.
-  const value = {
-    environment: client.environment,
-    baseUrl: resolved?.baseUrl,
-    defaults: resolved === undefined ? null : defaultsDump(resolved, observing),
+  const observation: Json = {
+    kind: 'value',
+    type: 'AlsoAskedClient',
+    value: {
+      environment: client.environment,
+      baseUrl: resolved?.baseUrl,
+      defaults: resolved === undefined ? null : defaultsDump(resolved, observing),
+    },
   };
-  failures.push(...missing(value, expected.value, 'c1'));
-  if (expected.secretsAbsent === true && leakedSecret(secretForms(client), [secret]) !== null) {
-    failures.push('c1: secretsAbsent: a secret appears in the client');
+  if (expected.secretsAbsent === true) {
+    observation.strings = secretForms(client);
   }
-  return failures;
+  if ('stringFormsOmit' in expected) {
+    observation.displayStrings = displayForms(client);
+  }
+  return observation;
 }
 
 export interface RunOptions {
@@ -982,9 +716,6 @@ interface Setup {
 /** What the steps produced: each step's value or error, and the time they took. */
 interface Played {
   readonly steps: Record<string, unknown>;
-  readonly cancelControllers: ReadonlyMap<string, AbortController>;
-  /** Step timing and ordering failures found before the steps ran. */
-  readonly failures: readonly string[];
   /** The virtual seconds the steps took. */
   readonly elapsed: number;
   /** The virtual monotonic time (ms) the first step started at. */
@@ -1071,10 +802,7 @@ async function openSetup(
 async function playSteps(setup: Setup, client: AlsoAskedClient): Promise<Played> {
   const { scenario, clock } = setup;
   const steps: Record<string, unknown> = {};
-  setup.attempt.fake?.setSteps(steps);
   const cancels = (scenario.steps as Json[]).filter((step) => 'cancel' in step);
-  const cancelControllers = new Map<string, AbortController>();
-  const failures: string[] = [];
   const startMono = clock.mono;
   const realStart = performance.now();
   for (const step of scenario.steps as Json[]) {
@@ -1084,15 +812,8 @@ async function playSteps(setup: Setup, client: AlsoAskedClient): Promise<Played>
     if (step.at !== undefined) {
       const at = Number(step.at);
       const atMono = startMono + at * 1000;
-      if (!Number.isFinite(at) || at < 0) {
-        failures.push(`step ${String(step.id)} has an unusable at ${String(step.at)}`);
-        break;
-      }
-      if (atMono < clock.mono - 1e-6) {
-        failures.push(
-          `step ${String(step.id)} at ${String(at)} is before the previous step ended at ${String((clock.mono - startMono) / 1000)} seconds`,
-        );
-        break;
+      if (!Number.isFinite(at) || at < 0 || atMono < clock.mono - 1e-6) {
+        throw new Error(`step ${String(step.id)} has an unusable at ${String(step.at)}`);
       }
       if (atMono > clock.mono) {
         clock.advance(atMono - clock.mono);
@@ -1102,36 +823,25 @@ async function playSteps(setup: Setup, client: AlsoAskedClient): Promise<Played>
     const calls: Json[] = step.parallel ?? [step];
     clock.watchBounds(calls);
     const controllers = new Map<string, AbortController>();
-    let orderingFailed = false;
     for (const cancel of cancels) {
       if (calls.some((call) => call.id === cancel.cancel)) {
         const cancelAt = Number(cancel.at);
         const cancelMono = startMono + cancelAt * 1000;
-        if (!Number.isFinite(cancelAt) || cancelAt < 0) {
-          failures.push(`cancel ${String(cancel.id)} has an unusable at ${String(cancel.at)}`);
-          orderingFailed = true;
-          break;
-        }
-        if (cancelMono < stepStart - 1e-6) {
-          failures.push(
-            `cancel ${String(cancel.id)} at ${String(cancel.at)} is before its target ${String(cancel.cancel)} started at ${String((stepStart - startMono) / 1000)} seconds`,
+        if (!Number.isFinite(cancelAt) || cancelAt < 0 || cancelMono < stepStart - 1e-6) {
+          throw new Error(
+            `cancel ${String(cancel.id)} at ${String(cancel.at)} is before its target ${String(cancel.cancel)} started`,
           );
-          orderingFailed = true;
-          break;
         }
         const controller = new AbortController();
         controllers.set(String(cancel.cancel), controller);
-        cancelControllers.set(String(cancel.cancel), controller);
         clock.at(cancelMono, () => {
           controller.abort();
         });
       }
     }
-    if (orderingFailed) {
-      break;
-    }
     const settled = await Promise.all(
       calls.map(async (call) => {
+        const controller = controllers.get(call.id as string);
         try {
           return [
             call.id as string,
@@ -1140,10 +850,13 @@ async function playSteps(setup: Setup, client: AlsoAskedClient): Promise<Played>
               call.args,
               client,
               steps as Record<string, Json>,
-              controllers.get(call.id as string)?.signal,
+              controller?.signal,
             ),
           ] as const;
         } catch (error) {
+          if (controller?.signal.aborted === true && error === controller.signal.reason) {
+            return [call.id as string, new Cancelled()] as const;
+          }
           return [call.id as string, error] as const;
         }
       }),
@@ -1154,163 +867,18 @@ async function playSteps(setup: Setup, client: AlsoAskedClient): Promise<Played>
   }
   return {
     steps,
-    cancelControllers,
-    failures,
     elapsed: (clock.mono - startMono) / 1000,
     startMono,
     realSeconds: (performance.now() - realStart) / 1000,
   };
 }
 
-const EXPECT_KEYS: ReadonlySet<string> = new Set([
-  'construct',
-  'distinctIdempotencyKeys',
-  'distinctSteps',
-  'elapsed',
-  'proxySawConnect',
-  'realTime',
-  'steps',
-]);
-
-/** Checks that the named steps returned values and that no two returned the same normalised value. */
-function checkDistinctSteps(
-  stepIds: readonly string[],
-  steps: Readonly<Record<string, unknown>>,
-): string[] {
-  const failures: string[] = [];
-  const seen = new Map<string, string>();
-  for (const id of stepIds) {
-    const value = steps[id];
-    if (value === undefined || value === null || value instanceof Error) {
-      failures.push(`distinctSteps: step ${id} returned no value`);
-      continue;
-    }
-    const text = JSON.stringify(normaliseValue(value));
-    const earlier = seen.get(text);
-    if (earlier === undefined) {
-      seen.set(text, id);
-    } else {
-      failures.push(`distinctSteps: steps ${earlier} and ${id} returned the same value`);
-    }
-  }
-  return failures;
-}
-
-/** The secrets a step's forms must not show: the API key, and the signing key of a webhook vector it verifies. */
-function stepSecrets(scenario: Json, stepId: string): string[] {
-  const secrets = [apiKeyOf(scenario)];
-  const calls = ((scenario.steps ?? []) as Json[]).flatMap((step) => step.parallel ?? [step]);
-  const call = calls.find((item) => item.id === stepId);
-  if (typeof call?.args?.vector === 'string') {
-    secrets.push(vectorKey(loadVector(call.args.vector)));
-  }
-  return secrets.filter((secret) => secret !== '');
-}
-
-/** Checks what the scenario says about the steps: time, keys, each step's outcome and the elapsed bounds. */
-function checkPlayed(setup: Setup, played: Played): string[] {
-  const { scenario, expected } = setup;
-  const { fake } = setup.attempt;
-  const failures: string[] = [];
-  const ceiling: number | undefined = expected.realTime?.max;
-  if (ceiling !== undefined && played.realSeconds > ceiling) {
-    failures.push(
-      `the call took ${played.realSeconds.toFixed(2)} real seconds, over the ${ceiling} s ceiling`,
-    );
-  }
-  const distinct: string[] = expected.distinctIdempotencyKeys ?? [];
-  if (distinct.length > 0) {
-    if (fake !== undefined) {
-      const keys = fake.exchanges
-        .filter((item) => distinct.includes(item.id as string))
-        .map((item) => item.key as string | undefined);
-      if (new Set(keys).size !== keys.length) {
-        failures.push(`Idempotency-Key values of ${distinct.join(', ')} must all differ`);
-      }
-    } else if (setup.sessionId === undefined) {
-      // The socket pass delegates this check to the mock server's verdict; without either observer it can't run.
-      failures.push(
-        `distinctIdempotencyKeys ${distinct.join(', ')} cannot be checked without the in-process log or the mock server`,
-      );
-    }
-  }
-  const distinctSteps: string[] = expected.distinctSteps ?? [];
-  if (distinctSteps.length > 0) {
-    failures.push(...checkDistinctSteps(distinctSteps, played.steps));
-  }
-  const unknown = Object.keys(expected as object).filter((key) => !EXPECT_KEYS.has(key));
-  if (unknown.length > 0) {
-    failures.push(`unknown expectation key ${unknown.join(', ')}`);
-  }
-  for (const [stepId, outcome] of Object.entries((expected.steps ?? {}) as Record<string, Json>)) {
-    failures.push(
-      ...checkOutcome(
-        stepId,
-        played.steps[stepId],
-        outcome,
-        stepSecrets(scenario, stepId),
-        {},
-        played.cancelControllers.get(stepId)?.signal.reason,
-      ),
-    );
-  }
-  if ('elapsed' in expected) {
-    const bounds: Json = expected.elapsed;
-    const inside =
-      Number(bounds.min ?? 0) - 1e-6 <= played.elapsed &&
-      played.elapsed <= Number(bounds.max ?? Number.POSITIVE_INFINITY) + 1e-6;
-    if (!inside) {
-      failures.push(`elapsed ${played.elapsed} outside ${JSON.stringify(bounds)}`);
-    }
-  }
-  return failures;
-}
-
-/**
- * Checks the in-process fetch: every scripted exchange was used, and each request matched its expectations. A
- * cancelled step excuses neither an unconsumed exchange nor an unexpected request (CONTRACT.md, "Runners").
- */
-function checkFake(fake: InProcessFetch): string[] {
-  const failures: string[] = [];
-  if (fake.remaining > 0) {
-    failures.push(`unconsumed exchanges: ${fake.remaining}`);
-  }
-  for (const exchange of fake.exchanges) {
-    failures.push(...((exchange.failures ?? []) as string[]));
-  }
-  failures.push(...fake.unexpected.map((item) => `unexpected request ${item}`));
-  return failures;
-}
-
-/**
- * Asks the mock server for its verdict on the session: the wire-level checks it ran itself. A cancelled step
- * excuses no unconsumed reply.
- */
-async function checkServer(server: MockServer, sessionId: string): Promise<string[]> {
-  const verdict: Json = await server.verdict(sessionId);
-  const failures: string[] = ((verdict.failures ?? []) as string[]).map((text) =>
-    text.replace(/^exchange \S+: /u, ''),
-  );
-  if ((verdict.unconsumed as string[]).length > 0) {
-    failures.push(`unconsumed ${JSON.stringify(verdict.unconsumed)}`);
-  }
-  const unchecked = ((verdict.unchecked ?? []) as string[]).filter(
-    (item) =>
-      !(
-        item.includes('the reset comes before it is read') || item.includes('(checked in process)')
-      ),
-  );
-  if (unchecked.length > 0) {
-    failures.push(`unchecked ${JSON.stringify(unchecked)}`);
-  }
-  return failures;
-}
-
-export async function runScenario(
+/** Drives one scenario (and case) and returns its raw observation for the central checker. */
+export async function observeScenario(
   scenarioId: string,
   caseName: string | undefined,
   options: RunOptions,
-): Promise<RunResult> {
+): Promise<Json> {
   const setup = await openSetup(scenarioId, caseName, options);
   const { scenario, expected, placeholders, seams } = setup;
   const recordProxy =
@@ -1318,90 +886,57 @@ export async function runScenario(
   if (recordProxy && options.server !== undefined) {
     await options.server.clearConnects();
   }
-  const hasConstruct = 'construct' in expected;
-  if (hasConstruct && !(scenario.steps as Json[] | undefined)?.length) {
-    return result(
-      constructFailures(scenario, expected.construct, placeholders, seams),
-      'in-process',
-    );
-  }
-  const constructProblems = hasConstruct
-    ? constructFailures(scenario, expected.construct, placeholders, seams)
-    : [];
-  if (hasConstruct && 'error' in expected.construct) {
-    return result(constructProblems, setup.passName);
+  const hasSteps = ((scenario.steps ?? []) as Json[]).length > 0;
+  const constructExpected: Json | undefined = expected.construct;
+  let construct: Json | undefined;
+  if (constructExpected !== undefined) {
+    construct = constructObservation(scenario, constructExpected, placeholders, seams);
+    if (!hasSteps || 'error' in constructExpected) {
+      return {
+        kind: 'scenario',
+        pass: hasSteps ? setup.passName : 'in-process',
+        construct,
+      };
+    }
   }
   if (!setup.socket) {
-    setup.attempt.fake = new InProcessFetch(
-      scenario,
-      setup.clock,
-      basePathOf(setup.baseUrl),
-      apiKeyOf(scenario),
-    );
+    setup.attempt.fake = new InProcessFetch(scenario, setup.clock, basePathOf(setup.baseUrl));
   }
   const { fake } = setup.attempt;
   const client = buildClient(scenario, placeholders, seams, fake?.fetch);
   const played = await withProcessEnv(otherEnvironment(scenario, placeholders), () =>
     playSteps(setup, client),
   );
-  const failures = [
-    ...constructProblems,
-    ...setup.keySeam.failures(),
-    ...played.failures,
-    ...checkPlayed(setup, played),
-    ...(fake === undefined ? [] : checkFake(fake)),
-    ...(setup.sessionId !== undefined && options.server !== undefined
-      ? await checkServer(options.server, setup.sessionId)
-      : []),
-  ];
-  let note: string | undefined;
-  if (recordProxy && options.server !== undefined) {
-    const connects = await options.server.connects();
-    note = `HTTPS_PROXY ${connects.length === 0 ? 'was not used' : 'was used'}`;
-  }
-  const outcome = result(failures, setup.passName, note);
-  if (failures.length === 0 && fake !== undefined) {
-    outcome.trace = traceOf(fake, played);
-  }
-  return outcome;
-}
-
-/** The normalised trace of an in-process run: the requests with their virtual time, and each step's outcome. */
-function traceOf(fake: InProcessFetch, played: Played): Json {
-  const round = (value: number): number => Math.round(value * 100) / 100;
-  const steps: Json = {};
-  for (const [id, outcome] of Object.entries(played.steps)) {
-    if (
-      outcome instanceof Error &&
-      outcome.name === 'AbortError' &&
-      played.cancelControllers.has(id)
-    ) {
-      steps[id] = { cancelled: true };
-    } else if (outcome instanceof Error) {
-      const dump = normaliseError(outcome);
-      steps[id] = {
-        error: dump.class,
-        retryable: dump.retryable ?? null,
-        attempts: dump.attempts ?? null,
-      };
-    } else {
-      steps[id] = { ok: true };
-    }
-  }
-  return {
-    elapsed: round(played.elapsed),
-    requests: fake.log.map((entry) => ({
-      request: entry.request,
-      at: round((entry.mono - (entry.origin ?? played.startMono)) / 1000),
-    })),
-    steps,
+  const observation: Json = {
+    kind: 'scenario',
+    pass: setup.passName,
+    steps: Object.fromEntries(
+      Object.entries(played.steps).map(([stepId, outcome]) => [
+        stepId,
+        observeOutcome(outcome, expected.steps?.[stepId]),
+      ]),
+    ),
+    startedAt: played.startMono / 1000,
+    elapsed: played.elapsed,
+    realTime: played.realSeconds,
+    keysAsked: setup.keySeam.asked,
   };
-}
-
-function result(failures: readonly string[], pass: string, note?: string): RunResult {
-  const extra = note === undefined ? {} : { note };
-  if (failures.length > 0) {
-    return { status: 'failed', pass: [pass], reason: failures.slice(0, 8).join('; '), ...extra };
+  if (construct !== undefined) {
+    observation.construct = construct;
   }
-  return { status: 'passed', pass: [pass], ...extra };
+  if (fake !== undefined) {
+    observation.requests = fake.requests;
+  }
+  if (setup.sessionId !== undefined && options.server !== undefined) {
+    const verdict: Json = await options.server.verdict(setup.sessionId);
+    observation.server = {
+      failures: verdict.failures ?? [],
+      unconsumed: verdict.unconsumed ?? [],
+      unchecked: verdict.unchecked ?? [],
+    };
+  }
+  if (recordProxy && options.server !== undefined) {
+    observation.proxySawConnect = (await options.server.connects()).length > 0;
+  }
+  return observation;
 }

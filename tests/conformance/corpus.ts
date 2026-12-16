@@ -70,36 +70,6 @@ export const manifest: { readonly scenarios: readonly ManifestEntry[]; readonly 
     ? readJson(`${CONFORMANCE}/scenarios/manifest.json`)
     : { scenarios: [], count: 0, vectors: [], conditions: [] };
 
-const errorsData: Json = CORPUS_PRESENT ? readJson(`${CONFORMANCE}/contract/errors.json`) : {};
-const namesData: Json = CORPUS_PRESENT ? readJson(`${CONFORMANCE}/contract/names.json`) : {};
-
-const symbols = new Map<string, string>();
-for (const row of (namesData.rows ?? []) as readonly Json[]) {
-  const cell = row.cells?.[LANGUAGE];
-  if (cell !== undefined && typeof cell === 'object' && 'symbol' in cell) {
-    symbols.set(row.id as string, String(cell.symbol).split('.').pop() ?? '');
-  }
-}
-
-const PLACEHOLDER = /\{([A-Za-z]+(?:\.[A-Za-z0-9_]+)*)\}/gu;
-
-/** Fills a message part's `{concept}` and `{call.name}` placeholders from this SDK's names. */
-export function fill(text: string, values: Readonly<Record<string, string>>): string {
-  return text.replace(PLACEHOLDER, (whole, name: string) => {
-    const given = values[name];
-    if (given !== undefined) {
-      return given;
-    }
-    if (name.startsWith('call.')) {
-      const form: unknown = errorsData.callForms?.[name.slice(5)]?.[LANGUAGE];
-      if (typeof form === 'string') {
-        return fill(form, values);
-      }
-    }
-    return symbols.get(name) ?? whole;
-  });
-}
-
 /** Merges one case over a scenario, as the mock server's `merge_case` does. */
 function mergeCase(scenario: Json, caseData: Json): Json {
   const { cases: _cases, ...merged } = scenario;

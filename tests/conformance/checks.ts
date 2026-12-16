@@ -1,154 +1,65 @@
-/** The checks only a runner's matcher can get wrong, and the matcher for `scenarios/checker-vectors.json`. */
+/** SDK value and error serialisation forms the central checker's expectations need. */
+import { inspect } from 'node:util';
 import type { Json } from './corpus.ts';
-import { missing } from './normalise.ts';
 
-const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-
-/** The first secret, in its raw or its trimmed form, that appears in one of the strings; null when none does. */
-export function leakedSecret(
-  strings: readonly string[],
-  secrets: readonly string[],
-): string | null {
-  for (const secret of secrets) {
-    // A blank secret (a whitespace-only signing key) has nothing to leak, and its raw form is in any text.
-    if (secret.trim() === '') {
-      continue;
-    }
-    for (const form of new Set([secret, secret.trim()])) {
-      if (strings.some((text) => text.includes(form))) {
-        return secret.trim();
-      }
-    }
-  }
-  return null;
-}
-
-/** The first of the texts that appears in one of the string forms; null when none does. */
-export function shownText(forms: readonly string[], texts: readonly string[]): string | null {
-  return texts.find((text) => text !== '' && forms.some((form) => form.includes(text))) ?? null;
-}
-
-const KNOWN_KEYS: ReadonlySet<string> = new Set([
-  'secretsAbsent',
-  'stringFormsOmit',
-  'messageNotContains',
-  'exactlyOnce',
-  'uuid4',
-  'replayed',
-  'requestIds',
-  'hasCause',
-  'serialisedKeeps',
-  'serialisedDrops',
-  'searchInputsOmit',
-  'match',
-]);
-
-function compare(
-  key: string,
-  wanted: Json,
-  actual: Json,
-  secrets: readonly string[],
-): string | null {
-  const strings: string[] = actual.strings ?? [];
-  const headers: [string, string][] = actual.headers ?? [];
-  const serialised: Record<string, unknown> = actual.serialised ?? {};
-  switch (key) {
-    case 'secretsAbsent':
-      return wanted === true && leakedSecret(strings, secrets) !== null
-        ? 'a secret appears in a message or string form'
-        : null;
-    case 'stringFormsOmit':
-      return shownText(strings, wanted) === null ? null : 'a string form shows an omitted text';
-    case 'messageNotContains':
-      return (wanted as string[]).some((text) => String(actual.message ?? '').includes(text))
-        ? 'the message contains forbidden text'
-        : null;
-    case 'exactlyOnce':
-      return (wanted as string[]).some(
-        (name) =>
-          headers.filter(([header]) => header.toLowerCase() === name.toLowerCase()).length !== 1,
-      )
-        ? 'a header is not sent exactly once'
-        : null;
-    case 'uuid4': {
-      const values = headers
-        .filter(([name]) => name.toLowerCase() === String(wanted).toLowerCase())
-        .map(([, value]) => value);
-      return values.length === 1 && UUID4.test(values[0] ?? '')
-        ? null
-        : `${wanted} isn't one version 4 UUID`;
-    }
-    case 'replayed':
-      return actual.meta?.replayed === wanted ? null : 'meta.replayed differs';
-    case 'requestIds':
-      return JSON.stringify(actual.requestIds) === JSON.stringify(wanted)
-        ? null
-        : 'requestIds differ, or are in another order';
-    case 'hasCause':
-      return wanted === true && (actual.cause ?? null) === null
-        ? 'the error dropped its cause'
-        : null;
-    case 'serialisedKeeps':
-      return (wanted as string[]).some((name) => !(name in serialised))
-        ? 'the serialised error lost a field'
-        : null;
-    case 'serialisedDrops':
-      return (wanted as string[]).some((name) => name in serialised)
-        ? 'the serialised error still holds a field'
-        : null;
-    case 'match': {
-      // The runner's own matcher decides: a nested `$absent` matches a missing key and a null, and fails a value.
-      const problems = missing(actual.value, wanted);
-      return problems.length === 0 ? null : (problems[0] ?? null);
-    }
-    default:
-      return (wanted as string[]).some((text) =>
-        JSON.stringify(actual.searchInputs ?? {}).includes(text),
-      )
-        ? 'searchInputs holds a value it must omit'
-        : null;
+function jsonForm(value: unknown): string[] {
+  try {
+    return [JSON.stringify(value) ?? ''];
+  } catch {
+    return [];
   }
 }
-
-/** The error expectation keys about its cause and its serialised form, which the checker vectors prove. */
-export const CAUSE_KEYS: readonly string[] = [
-  'hasCause',
-  'serialisedKeeps',
-  'serialisedDrops',
-  'searchInputsOmit',
-];
 
 /**
- * What the cause and serialisation keys read from an error, in the checker vectors' shape: its `cause`, its
- * TypeScript round trip (`JSON.parse(JSON.stringify(error))`) with the null fields left out, and its normalised
- * `searchInputs`.
+ * Every string, debug and JSON form of a value or error, including its cause chain, that a secret must stay out
+ * of. The central checker compares these forms against the scenario's secrets.
  */
-export function observedError(error: Error, searchInputs: Json): Json {
-  const roundTrip = JSON.parse(JSON.stringify(error)) as Record<string, unknown>;
-  return {
-    cause: error.cause ?? null,
-    serialised: Object.fromEntries(
-      Object.entries(roundTrip).filter(([, value]) => value !== null && value !== undefined),
-    ),
-    searchInputs: searchInputs ?? {},
-  };
-}
-
-/** Returns why an error fails one of its cause and serialisation keys, or null when it matches. */
-export function causeKeyFailure(key: string, wanted: Json, observed: Json): string | null {
-  return compare(key, wanted, observed, []);
-}
-
-/** Returns why a checker vector's observed value fails its expectation, or null when it matches. */
-export function vectorFailure(vector: Json): string | null {
-  for (const [key, wanted] of Object.entries(vector.expect as Record<string, Json>)) {
-    if (!KNOWN_KEYS.has(key)) {
-      return `unknown expectation key ${key}`;
+export function secretForms(value: unknown, depth = 0, seen = new Set<unknown>()): string[] {
+  if (value !== null && (typeof value === 'object' || typeof value === 'function')) {
+    if (seen.has(value)) {
+      return [];
     }
-    const problem = compare(key, wanted, vector.actual, vector.secrets ?? []);
-    if (problem !== null) {
-      return problem;
-    }
+    seen.add(value);
   }
-  return null;
+  const forms: string[] = [];
+  try {
+    forms.push(String(value), inspect(value, { depth: 6, showHidden: true }));
+  } catch {
+    // An unprintable value has no form to leak.
+  }
+  forms.push(...jsonForm(value));
+  if (value instanceof Error && value.cause !== undefined && depth < 6) {
+    forms.push(...secretForms(value.cause, depth + 1, seen));
+  }
+  return forms;
+}
+
+/** The string forms a scenario's `stringFormsOmit` expectation checks: its string, inspect and JSON forms. */
+export function displayForms(value: unknown): string[] {
+  const forms: string[] = [];
+  try {
+    forms.push(String(value), inspect(value, { depth: 6 }));
+  } catch {
+    // An unprintable value has no display form.
+  }
+  forms.push(...jsonForm(value));
+  return forms;
+}
+
+/** The error's non-null concept fields after the TypeScript JSON round trip, as the central checker reads them. */
+export function serialisedFields(error: unknown): Json {
+  if (!(error instanceof Error)) {
+    return [];
+  }
+  try {
+    const roundTrip: Json = JSON.parse(JSON.stringify(error));
+    if (roundTrip === null || typeof roundTrip !== 'object') {
+      return [];
+    }
+    return Object.entries(roundTrip as Record<string, unknown>)
+      .filter(([, value]) => value !== null && value !== undefined)
+      .map(([name]) => name);
+  } catch {
+    return [];
+  }
 }

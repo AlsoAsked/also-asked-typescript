@@ -1,7 +1,7 @@
 /** The virtual clock, the key seam and the in-process `fetch` that answers from a scenario's exchanges. */
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { apiKeyOf, CONFORMANCE, type Json, parseTime, replyBody } from './corpus.ts';
+import { CONFORMANCE, type Json, parseTime, replyBody } from './corpus.ts';
 
 interface Timer {
   readonly id: number;
@@ -101,96 +101,67 @@ export class VirtualClock {
 /** The key seam: the scenario's `keys` in order, or real UUIDs when it has none. */
 export class KeySeam {
   readonly #values: readonly string[] | undefined;
-  #asked = 0;
+  asked = 0;
 
   constructor(values: readonly string[] | undefined) {
     this.#values = values;
   }
 
   next(): string {
-    this.#asked += 1;
+    this.asked += 1;
     if (this.#values === undefined) {
       return randomUUID();
     }
-    return this.#values[this.#asked - 1] ?? `overflow-key-${String(this.#asked).padStart(4, '0')}`;
+    return this.#values[this.asked - 1] ?? `overflow-key-${String(this.asked).padStart(4, '0')}`;
   }
+}
 
-  failures(): string[] {
-    if (this.#values !== undefined && this.#asked > this.#values.length) {
-      return [
-        `the SDK asked for ${this.#asked} keys, but the scenario lists ${this.#values.length}`,
-      ];
-    }
+function headerPairs(raw: RequestInit['headers']): [string, string][] {
+  if (raw === undefined) {
     return [];
   }
+  if (raw instanceof Headers) {
+    const pairs: [string, string][] = [];
+    raw.forEach((value, name) => {
+      pairs.push([name, value]);
+    });
+    return pairs;
+  }
+  if (Array.isArray(raw)) {
+    return (raw as [string, string][]).map(([name, value]) => [String(name), String(value)]);
+  }
+  return Object.entries(raw as Record<string, unknown>).map(([name, value]) => [
+    name,
+    Array.isArray(value) ? value.join(', ') : String(value),
+  ]);
 }
 
 function httpDate(epochMs: number): string {
   return new Date(epochMs).toUTCString();
 }
 
-/** How many times each header name occurs in the request as the SDK built it, case-insensitively. */
-function headerCounts(init: RequestInit | undefined): Map<string, number> {
-  const counts = new Map<string, number>();
-  const add = (name: string): void => {
-    counts.set(name.toLowerCase(), (counts.get(name.toLowerCase()) ?? 0) + 1);
-  };
-  const raw = init?.headers;
-  if (raw instanceof Headers) {
-    raw.forEach((_value, name) => {
-      add(name);
-    });
-  } else if (Array.isArray(raw)) {
-    for (const [name] of raw as [string, string][]) {
-      add(name);
-    }
-  } else if (raw !== undefined) {
-    for (const name of Object.keys(raw)) {
-      add(name);
-    }
-  }
-  return counts;
-}
-
-function lowerHeaders(init: RequestInit | undefined): Map<string, string> {
-  const out = new Map<string, string>();
-  new Headers(init?.headers).forEach((value, name) => {
-    out.set(name.toLowerCase(), value);
-  });
-  return out;
-}
-
-const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-const SANDBOX_KEY = apiKeyOf({ client: { apiKey: '$sandboxKey' } });
-const LIVE_KEY = apiKeyOf({ client: { apiKey: '$liveKey' } });
-
-/** The in-process `fetch`: consumes scripted exchanges in order, on virtual time. */
+/** The in-process `fetch`: consumes scripted exchanges in order, on virtual time, and records every request. */
 export class InProcessFetch {
-  readonly exchanges: Json[];
-  readonly unexpected: string[] = [];
-  /** Each request as it arrived, with the virtual monotonic time (ms): the in-process trace's requests. */
-  readonly log: { request: string; mono: number; origin: number | null }[] = [];
+  readonly requests: Json[] = [];
   readonly #scenario: Json;
+  readonly #exchanges: Json[];
   readonly #clock: VirtualClock;
   readonly #basePath: string;
-  readonly #apiKey: string;
   #index = 0;
   readonly #laneExchanges = new Map<number, Json[]>();
   readonly #lanePositions = new Map<number, number>();
   readonly #laneByKey = new Map<string, number>();
   readonly #laneStarted = new Map<number, number>();
   readonly #windowStarts = new Map<Json, number>();
-  #steps: Readonly<Record<string, unknown>> = {};
   timeToHeaders: number | null = null;
 
-  constructor(scenario: Json, clock: VirtualClock, basePath: string, apiKey: string) {
+  constructor(scenario: Json, clock: VirtualClock, basePath: string) {
     this.#scenario = scenario;
     this.#clock = clock;
     this.#basePath = basePath;
-    this.#apiKey = apiKey;
-    this.exchanges = structuredClone(scenario.exchanges ?? []) as Json[];
+    this.#exchanges = structuredClone(scenario.exchanges ?? []) as Json[];
     let windowStart = 0;
-    for (const exchange of this.exchanges) {
+    for (const exchange of this.#exchanges) {
       const window = exchange.request?.window;
       if (window !== undefined && window !== null) {
         windowStart = Number(window[0]);
@@ -204,26 +175,10 @@ export class InProcessFetch {
     }
   }
 
-  /** Shares the recording of each step's outcome with the header-binding checks. */
-  setSteps(steps: Readonly<Record<string, unknown>>): void {
-    this.#steps = steps;
-  }
-
-  get consumed(): number {
-    let lanes = 0;
-    for (const position of this.#lanePositions.values()) {
-      lanes += position;
-    }
-    return this.#index + lanes;
-  }
-
-  get remaining(): number {
-    return this.exchanges.length - this.consumed;
-  }
-
   #next(method: string, path: string, key: string | undefined): Json | null {
     if (this.#laneExchanges.size === 0) {
-      return this.exchanges[this.#index++] ?? null;
+      const exchange = this.#exchanges[this.#index++] ?? null;
+      return exchange;
     }
     const lanes = [...this.#laneExchanges.keys()].sort((a, b) => a - b);
     let lane: number | null = null;
@@ -269,243 +224,46 @@ export class InProcessFetch {
   }
 
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const timeToHeaders = this.timeToHeaders === null ? null : this.timeToHeaders / 1000;
     await Promise.resolve();
     const url = new URL(
       typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
     );
     const path = url.pathname.slice(this.#basePath.length) || '/';
     const method = init?.method ?? 'GET';
-    const query = new URLSearchParams(
-      [...url.searchParams.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-    ).toString();
-    const headers = lowerHeaders(init);
-    const exchange = this.#next(method, path, headers.get('idempotency-key'));
+    const pairs = headerPairs(init?.headers);
+    const header = (name: string): string | undefined =>
+      pairs.find(([key]) => key.toLowerCase() === name)?.[1];
+    const bodyText = typeof init?.body === 'string' ? init.body : '';
+    let body: unknown = null;
+    if (bodyText !== '') {
+      try {
+        body = JSON.parse(bodyText);
+      } catch {
+        body = null;
+      }
+    }
+    const exchange = this.#next(method, path, header('idempotency-key'));
+    const lane =
+      exchange === null || exchange.lane === undefined ? undefined : Number(exchange.lane);
+    this.requests.push({
+      exchange: exchange === null ? null : exchange.id,
+      method,
+      path,
+      urlPath: url.pathname,
+      query: [...url.searchParams.entries()],
+      headers: pairs,
+      body,
+      bodyPresent: bodyText !== '',
+      timeToHeaders,
+      at: this.#clock.mono / 1000,
+      laneStartedAt: lane === undefined ? null : (this.#laneStarted.get(lane) ?? 0) / 1000,
+    });
     if (exchange === null) {
-      this.unexpected.push(`${method} ${url.pathname}`);
       return new Response('{"message":"unexpected"}', { status: 418 });
     }
-    const lane = exchange.lane === undefined ? undefined : Number(exchange.lane);
-    this.log.push({
-      request: `${method} ${path}${query === '' ? '' : `?${query}`}`,
-      mono: this.#clock.mono,
-      origin: lane === undefined ? null : (this.#laneStarted.get(lane) ?? 0),
-    });
-    const problems = this.#check(exchange, method, path, url, headers, init);
-    exchange.failures = [...(exchange.failures ?? []), ...problems];
     return await this.#reply(exchange, init?.signal ?? undefined);
   };
-
-  #check(
-    exchange: Json,
-    method: string,
-    path: string,
-    url: URL,
-    headers: Map<string, string>,
-    init: RequestInit | undefined,
-  ): string[] {
-    const problems: string[] = [];
-    const expected: Json = exchange.request;
-    const lane: number | undefined = exchange.lane;
-    if (expected.window !== undefined) {
-      const started = lane === undefined ? 0 : (this.#laneStarted.get(lane) ?? 0);
-      const elapsed = (this.#clock.mono - started) / 1000;
-      if (!(Number(expected.window[0]) <= elapsed && elapsed <= Number(expected.window[1]))) {
-        problems.push(
-          `request at ${elapsed} outside window ${expected.window[0]}..${expected.window[1]}`,
-        );
-      }
-    }
-    if (expected.timeToHeaders !== undefined) {
-      const actual = this.timeToHeaders === null ? null : this.timeToHeaders / 1000;
-      if (actual === null || Math.abs(actual - Number(expected.timeToHeaders)) > 0.05) {
-        problems.push(`timeToHeaders ${actual} != ${expected.timeToHeaders}`);
-      }
-    }
-    if (method !== expected.method) {
-      problems.push(`method ${method} != ${expected.method}`);
-    }
-    if (path !== expected.path) {
-      problems.push(`path ${path} != ${expected.path}`);
-    }
-    // The exact query on every method: an absent expectation is an empty one, and a repeated name never matches.
-    const entries = [...url.searchParams.entries()];
-    const query = Object.fromEntries(entries);
-    if (
-      entries.length !== Object.keys(query).length ||
-      JSON.stringify(sortKeys(query)) !== JSON.stringify(sortKeys(expected.query ?? {}))
-    ) {
-      problems.push(`query ${url.search} != ${JSON.stringify(expected.query ?? {})}`);
-    }
-    const body = typeof init?.body === 'string' ? init.body : '';
-    if (expected.body !== undefined && expected.body !== null) {
-      let actual: unknown = null;
-      try {
-        actual = JSON.parse(body);
-      } catch {
-        actual = null;
-      }
-      if (
-        JSON.stringify(canonicalJson(actual)) !== JSON.stringify(canonicalJson(expected.body.json))
-      ) {
-        problems.push(`body ${body} != ${JSON.stringify(expected.body.json)}`);
-      }
-    } else if (body !== '') {
-      problems.push('unexpected body');
-    }
-    const required: Record<string, Json> = expected.headers?.required ?? {};
-    const counts = headerCounts(init);
-    for (const [name, wanted] of Object.entries(required)) {
-      const actual = headers.get(name.toLowerCase());
-      const sent = counts.get(name.toLowerCase()) ?? 0;
-      if (sent > 1) {
-        // A repeated required header fails whatever its first value is.
-        problems.push(`header ${name} was sent ${sent} times, expected exactly once`);
-      }
-      problems.push(...this.#headerProblems(name, actual, wanted));
-    }
-    for (const name of (expected.headers?.forbidden ?? []) as string[]) {
-      if (headers.has(name.toLowerCase())) {
-        problems.push(`forbidden header ${name}`);
-      }
-    }
-    for (const name of (expected.headers?.exactlyOnce ?? []) as string[]) {
-      const sent = counts.get(name.toLowerCase()) ?? 0;
-      if (sent !== 1) {
-        problems.push(`header ${name} was sent ${sent} times, expected exactly once`);
-      }
-    }
-    const key = headers.get('idempotency-key');
-    exchange.key = key;
-    if (expected.sameIdempotencyKeyAs !== undefined) {
-      const earlier = this.exchanges.find((item) => item.id === expected.sameIdempotencyKeyAs);
-      if (earlier === undefined || earlier.key !== key) {
-        problems.push(`Idempotency-Key differs from exchange ${expected.sameIdempotencyKeyAs}'s`);
-      }
-    }
-    return problems;
-  }
-
-  #headerProblems(name: string, actual: string | undefined, wanted: Json): string[] {
-    if (typeof wanted === 'string' && wanted.startsWith('$')) {
-      if (actual === undefined) {
-        return [`missing header ${name}`];
-      }
-      switch (wanted) {
-        case '$any':
-          return [];
-        case '$apiKey':
-          return actual === this.#apiKey ? [] : [`header ${name} is not the API key`];
-        case '$sandboxKey':
-          return actual === SANDBOX_KEY ? [] : [`header ${name} ${actual} != ${wanted}`];
-        case '$liveKey':
-          return actual === LIVE_KEY ? [] : [`header ${name} ${actual} != ${wanted}`];
-        case '$uuid4':
-          return UUID4.test(actual) ? [] : [`header ${name} ${actual} is no UUID`];
-        default:
-          return [`header ${name} has unknown placeholder ${wanted}`];
-      }
-    }
-    if (typeof wanted === 'object' && wanted !== null) {
-      if ('$ref' in wanted) {
-        if (actual === undefined) {
-          return [`missing header ${name}`];
-        }
-        const ref = String(wanted.$ref);
-        const resolved = this.#resolveBinding(ref);
-        if (!resolved.found) {
-          return [`header ${name} binding ${ref} names a value no step produced`];
-        }
-        const value = resolved.value;
-        if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
-          return [`header ${name} binding ${ref} is not a header value`];
-        }
-        return actual === String(value) ? [] : [`header ${name} ${actual} != the value of ${ref}`];
-      }
-      if ('mediaType' in wanted) {
-        return actual?.split(';')[0]?.trim() === wanted.mediaType
-          ? []
-          : [`header ${name} ${actual} mediaType ${wanted.mediaType}`];
-      }
-      if ('pattern' in wanted) {
-        return actual !== undefined && new RegExp(wanted.pattern as string, 'u').test(actual)
-          ? []
-          : [`header ${name} ${actual} !~ ${wanted.pattern}`];
-      }
-      if ('$uuid4' in wanted) {
-        return actual !== undefined && UUID4.test(actual)
-          ? []
-          : [`header ${name} ${actual} !~ uuid4`];
-      }
-    }
-    return actual === wanted ? [] : [`header ${name} ${actual} != ${JSON.stringify(wanted)}`];
-  }
-
-  /** Resolves a binding from an earlier step's outcome, meta or the client, or reports it wasn't produced. */
-  #resolveBinding(ref: string): { found: boolean; value?: unknown } {
-    const [root, ...parts] = ref.split('.');
-    if (root === 'client') {
-      if (parts.length !== 1) {
-        return { found: false };
-      }
-      if (parts[0] === 'apiKey') {
-        return { found: true, value: this.#apiKey };
-      }
-      if (parts[0] === 'environment') {
-        const configured = this.#scenario.client?.options?.environment;
-        if (configured !== undefined) {
-          return { found: true, value: configured };
-        }
-        if (this.#apiKey.startsWith('aa-live-')) {
-          return { found: true, value: 'live' };
-        }
-        if (this.#apiKey.startsWith('aa-sandbox-')) {
-          return { found: true, value: 'sandbox' };
-        }
-        return { found: true, value: null };
-      }
-      return { found: false };
-    }
-    const [kind, ...path] = parts;
-    const outcome = root === undefined ? undefined : this.#steps[root];
-    if (outcome === undefined || kind === undefined) {
-      return { found: false };
-    }
-    if (kind === 'error') {
-      return outcome instanceof Error ? this.#pick(outcome, path) : { found: false };
-    }
-    if (outcome instanceof Error) {
-      return { found: false };
-    }
-    if (kind === 'value') {
-      return this.#pick(outcome, path);
-    }
-    if (kind === 'meta') {
-      if (outcome === null || (typeof outcome !== 'object' && typeof outcome !== 'function')) {
-        return { found: false };
-      }
-      const record = outcome as Record<string, unknown>;
-      const meta = 'meta' in record ? record['meta'] : outcome;
-      return meta === null || meta === undefined ? { found: false } : this.#pick(meta, path);
-    }
-    return { found: false };
-  }
-
-  #pick(value: unknown, path: readonly string[]): { found: boolean; value?: unknown } {
-    let current: unknown = value;
-    for (const part of path) {
-      if (current === null || current === undefined || typeof current !== 'object') {
-        return { found: false };
-      }
-      if (!(part in current)) {
-        return { found: false };
-      }
-      current = (current as Record<string, unknown>)[part];
-    }
-    if (current === null || current === undefined) {
-      return { found: false };
-    }
-    return { found: true, value: current };
-  }
 
   async #reply(exchange: Json, signal: AbortSignal | undefined): Promise<Response> {
     const reply: Json = exchange.reply;
@@ -607,22 +365,4 @@ export class InProcessFetch {
       { highWaterMark: 0 },
     );
   }
-}
-
-function sortKeys(value: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
-}
-
-function canonicalJson(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(canonicalJson);
-  }
-  if (typeof value === 'object' && value !== null) {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([key, item]) => [key, canonicalJson(item)]),
-    );
-  }
-  return value;
 }
