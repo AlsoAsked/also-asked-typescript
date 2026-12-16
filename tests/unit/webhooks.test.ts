@@ -129,6 +129,21 @@ describe('webhook request form', () => {
     });
   });
 
+  it('reads a null body as empty when the signature is valid', async () => {
+    const headers = await signWebhookForTesting(
+      new Uint8Array(0),
+      WEBHOOK_KEY,
+      new Date(NOW * 1000),
+    );
+    const request = {
+      headers: { get: (name: string): string | null => headers[name.toLowerCase()] ?? null },
+      body: null,
+    };
+    await expect(verifyWebhookAt(() => NOW, request, WEBHOOK_KEY)).rejects.toBeInstanceOf(
+      WebhookMalformedBodyError,
+    );
+  });
+
   it('refuses a blank signing key', async () => {
     const request = { headers: { get: (): string | null => null }, body: null };
     await expect(verifyWebhook(request, ' ')).rejects.toBeInstanceOf(ConfigurationError);
@@ -198,10 +213,17 @@ describe('webhook inputs', () => {
 
   it('still raises WebhookBodyTooLargeError when cancelling an over-cap reader fails', async () => {
     let cancelled = false;
+    const signed = await signWebhookForTesting(
+      new Uint8Array([1]),
+      WEBHOOK_KEY,
+      new Date(NOW * 1000),
+    );
     const request = {
       headers: {
-        get: (name: string): string | null =>
-          name.toLowerCase() === 'content-length' ? '11' : null,
+        get: (name: string): string | null => {
+          const lower = name.toLowerCase();
+          return lower === 'content-length' ? '11' : (signed[lower] ?? null);
+        },
       },
       body: {
         getReader: () => ({
@@ -213,9 +235,9 @@ describe('webhook inputs', () => {
         }),
       },
     };
-    await expect(verifyWebhook(request, WEBHOOK_KEY, { maxBodyBytes: 10 })).rejects.toBeInstanceOf(
-      WebhookBodyTooLargeError,
-    );
+    await expect(
+      verifyWebhookAt(() => NOW, request, WEBHOOK_KEY, { maxBodyBytes: 10 }),
+    ).rejects.toBeInstanceOf(WebhookBodyTooLargeError);
     expect(cancelled).toBe(true);
   });
 
@@ -227,9 +249,17 @@ describe('webhook inputs', () => {
         InvalidArgumentError,
       );
     }
-    await expect(verifyWebhook(request(), WEBHOOK_KEY, { maxBodyBytes: 1 })).rejects.toBeInstanceOf(
-      WebhookBodyTooLargeError,
-    );
+    const text = '{}';
+    const body = new TextEncoder().encode(text);
+    const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
+    const signed = new Request('https://example.com/webhook', {
+      method: 'POST',
+      headers,
+      body: text,
+    });
+    await expect(
+      verifyWebhookAt(() => NOW, signed, WEBHOOK_KEY, { maxBodyBytes: 1 }),
+    ).rejects.toBeInstanceOf(WebhookBodyTooLargeError);
   });
 
   it('refuses an unknown option name', async () => {
@@ -237,6 +267,75 @@ describe('webhook inputs', () => {
     await expect(
       verifyWebhook(request, WEBHOOK_KEY, { maxBody: 1 } as never),
     ).rejects.toBeInstanceOf(InvalidArgumentError);
+  });
+
+  it('checks headers and tolerance before the signature or reading the body', async () => {
+    const body = sampleWebhookBody();
+    const stale = Math.trunc(NOW) - 301;
+    const zeros = '0'.repeat(96);
+    await expect(
+      verifyWebhookAt(
+        () => NOW,
+        body,
+        { 'x-alsoasked-timestamp': 'not-a-timestamp', 'x-alsoasked-signature': 'not-a-signature' },
+        WEBHOOK_KEY,
+      ),
+    ).rejects.toMatchObject({ reason: 'invalid_timestamp' });
+    await expect(
+      verifyWebhookAt(
+        () => NOW,
+        body,
+        { 'x-alsoasked-timestamp': String(stale), 'x-alsoasked-signature': 'short' },
+        WEBHOOK_KEY,
+      ),
+    ).rejects.toMatchObject({ reason: 'invalid_signature_format' });
+    await expect(
+      verifyWebhookAt(
+        () => NOW,
+        body,
+        { 'x-alsoasked-timestamp': String(stale), 'x-alsoasked-signature': zeros },
+        WEBHOOK_KEY,
+      ),
+    ).rejects.toMatchObject({ reason: 'timestamp_outside_tolerance' });
+
+    let read = false;
+    let opened = false;
+    const unread = (headers: Readonly<Record<string, string>>) => ({
+      headers: {
+        get: (name: string): string | null =>
+          headers[name.toLowerCase()] ?? (name.toLowerCase() === 'content-length' ? '9999' : null),
+      },
+      body: {
+        getReader: () => {
+          opened = true;
+          return {
+            read: async () => {
+              read = true;
+              return { done: true };
+            },
+            cancel: async (): Promise<void> => undefined,
+          };
+        },
+      },
+    });
+    for (const [headers, reason] of [
+      [{}, 'missing_header'],
+      [{ 'x-alsoasked-timestamp': 'bad', 'x-alsoasked-signature': zeros }, 'invalid_timestamp'],
+      [
+        { 'x-alsoasked-timestamp': String(stale), 'x-alsoasked-signature': 'short' },
+        'invalid_signature_format',
+      ],
+      [
+        { 'x-alsoasked-timestamp': String(stale), 'x-alsoasked-signature': zeros },
+        'timestamp_outside_tolerance',
+      ],
+    ] as const) {
+      await expect(
+        verifyWebhookAt(() => NOW, unread(headers), WEBHOOK_KEY, { maxBodyBytes: 10 }),
+      ).rejects.toMatchObject({ reason });
+      expect(opened).toBe(false);
+      expect(read).toBe(false);
+    }
   });
 
   it('points an Express request at express.raw instead of crashing', async () => {
@@ -312,7 +411,7 @@ describe('verifying a request that was already read', () => {
     const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
     const request = new Request('https://example.com/hook', { method: 'POST', headers, body });
     await request.text();
-    await expect(verifyWebhook(request, WEBHOOK_KEY)).rejects.toMatchObject({
+    await expect(verifyWebhookAt(() => NOW, request, WEBHOOK_KEY)).rejects.toMatchObject({
       argument: 'request',
     });
   });

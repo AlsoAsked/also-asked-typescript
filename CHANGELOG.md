@@ -29,6 +29,7 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Fixed
 
+- Webhook verification checks the headers and timestamp before the signature or reading the request body.
 - A poll that keeps getting `429` now backs off up to 8 seconds instead of retrying about every second.
 - A response field of the wrong type decodes as missing instead of failing the whole response.
 - Every `429` is a `RateLimitError`, and a status of 600 or above is no longer retried as a server error.

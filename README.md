@@ -114,7 +114,8 @@ console.log(`${search.id}: ${search.status}`);
 
 ## Webhooks
 
-`verifyWebhook()` verifies the signature and the timestamp, then returns the event with its search. In Express:
+`verifyWebhook()` checks the headers and timestamp, then verifies the signature and returns the event with its search.
+In Express:
 
 <!-- snippet: webhook_express -->
 ```ts

@@ -114,13 +114,13 @@ function verificationError(
   return makeError(WebhookVerificationError, message, { reason });
 }
 
-async function verifyBytes(
-  rawBody: Uint8Array,
-  headers: unknown,
-  signingKey: unknown,
-  now: () => number,
-): Promise<WebhookEvent> {
-  validateSigningKey(signingKey);
+interface CheckedHeaders {
+  readonly timestamp: string;
+  readonly signature: string;
+}
+
+/** Checks the headers, timestamp format, signature format and tolerance before any body is read. */
+function checkHeaders(headers: unknown, now: () => number): CheckedHeaders {
   if (!isHeaderBag(headers)) {
     throw invalidArgument(
       'headers',
@@ -147,18 +147,27 @@ async function verifyBytes(
       "The webhook signature header isn't 96 hexadecimal characters.",
     );
   }
-  if (!(await signatureMatches(rawBody, signingKey, timestamp, signature))) {
+  if (Math.abs(now() - Number(timestamp)) > WEBHOOK_TOLERANCE_SECONDS) {
+    throw verificationError(
+      WebhookVerificationReason.TIMESTAMP_OUTSIDE_TOLERANCE,
+      `The webhook is authentic but its timestamp is more than ${String(WEBHOOK_TOLERANCE_SECONDS)} seconds old or ahead.`,
+    );
+  }
+  return { timestamp, signature };
+}
+
+/** Checks the signature over the body, then parses it. */
+async function verifyCheckedBytes(
+  rawBody: Uint8Array,
+  signingKey: string,
+  checked: CheckedHeaders,
+): Promise<WebhookEvent> {
+  if (!(await signatureMatches(rawBody, signingKey, checked.timestamp, checked.signature))) {
     throw verificationError(
       WebhookVerificationReason.SIGNATURE_MISMATCH,
       HEX_96.test(signingKey)
         ? "The webhook signature doesn't match the body. The usual cause is a body that was parsed and serialised again: verify the raw request body."
         : "The webhook signature doesn't match the body, and the signing key doesn't look like a webhook signing key (96 hex characters); this looks like an API key.",
-    );
-  }
-  if (Math.abs(now() - Number(timestamp)) > WEBHOOK_TOLERANCE_SECONDS) {
-    throw verificationError(
-      WebhookVerificationReason.TIMESTAMP_OUTSIDE_TOLERANCE,
-      `The webhook is authentic but its timestamp is more than ${String(WEBHOOK_TOLERANCE_SECONDS)} seconds old or ahead.`,
     );
   }
   try {
@@ -171,6 +180,17 @@ async function verifyBytes(
       error,
     );
   }
+}
+
+async function verifyBytes(
+  rawBody: Uint8Array,
+  headers: unknown,
+  signingKey: unknown,
+  now: () => number,
+): Promise<WebhookEvent> {
+  validateSigningKey(signingKey);
+  const checked = checkHeaders(headers, now);
+  return await verifyCheckedBytes(rawBody, signingKey, checked);
 }
 
 function isBytes(value: unknown): value is Uint8Array {
@@ -323,14 +343,17 @@ export function verifyWebhook(
  * Verifies a webhook delivery from a web request, reading its body under a cap, then parses it.
  *
  * @remarks
- * A `Content-Length` above the cap is refused before reading; otherwise the body is counted while it is read,
- * and reading stops past the cap, so a chunked body is never buffered whole.
+ * The headers, timestamp format, signature format and timestamp tolerance are checked before the body is read;
+ * a request that passes them reads its body under the cap. A `Content-Length` above the cap is refused before
+ * reading; otherwise the body is counted while it is read, and reading stops past the cap, so a chunked body is
+ * never buffered whole.
  *
  * @param request - The platform's `Request`, or anything that fits {@link WebhookRequest}.
  * @param signingKey - The webhook signing key, usually from `ALSOASKED_WEBHOOK_SIGNING_KEY`.
  * @param options - `maxBodyBytes`, the body cap in bytes (default 1,073,741,824, 1 GiB).
  * @returns The verified event.
- * @throws {@link WebhookBodyTooLargeError} when the body passes the cap; answer 413 and log it.
+ * @throws {@link WebhookBodyTooLargeError} when the body passes the cap; answer 413 and log it. A missing or
+ * out-of-tolerance header is refused before the body is read.
  * @throws {@link WebhookVerificationError} for a missing or malformed header, a wrong signature or a stale
  * timestamp; answer 401.
  * @throws {@link WebhookMalformedBodyError} for an authentic body that can't be used; answer 2xx and log it.
@@ -402,8 +425,9 @@ export async function verifyWebhookAt(
         ? keyOrOptions.maxBodyBytes
         : undefined,
     );
+    const checked = checkHeaders(candidate.headers, now);
     const body = await readCapped(candidate, cap);
-    return await verifyBytes(body, candidate.headers, headersOrKey, now);
+    return await verifyCheckedBytes(body, headersOrKey, checked);
   }
   if (isArrayBuffer(candidate)) {
     throw invalidArgument(
