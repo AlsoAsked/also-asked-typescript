@@ -136,7 +136,6 @@ export class ValidationError extends APIError {
  */
 export class IdempotencyKeyMismatchError extends APIError {
   static {
-    // biome-ignore lint/security/noSecrets: a class name, not a secret.
     brand(IdempotencyKeyMismatchError, 'IdempotencyKeyMismatchError');
   }
 }

@@ -177,7 +177,6 @@ function merge(key: string, outcome: RunResult | Reported): void {
 const presenceName = CORPUS_PRESENT
   ? 'has every scenario of the manifest'
   : `has every scenario of the manifest: ${CORPUS_SKIP_MESSAGE}`;
-// biome-ignore lint/style/noDoneCallback: Vitest passes the test context, not a done callback.
 it(presenceName, (context) => {
   if (!CORPUS_PRESENT) {
     if (IS_CI) {
@@ -213,7 +212,6 @@ describe('scenarios', () => {
     CORPUS_PRESENT
       ? 'runs the conformance scenarios'
       : `runs the conformance scenarios: ${CORPUS_SKIP_MESSAGE}`,
-    // biome-ignore lint/style/noDoneCallback: Vitest passes the test context, not a done callback.
     (context) => {
       if (!CORPUS_PRESENT) {
         context.skip(CORPUS_SKIP_MESSAGE);
@@ -283,7 +281,6 @@ describe('webhook vectors', () => {
     CORPUS_PRESENT
       ? 'runs the webhook vectors'
       : `runs the webhook vectors: ${CORPUS_SKIP_MESSAGE}`,
-    // biome-ignore lint/style/noDoneCallback: Vitest passes the test context, not a done callback.
     (context) => {
       if (!CORPUS_PRESENT) {
         context.skip(CORPUS_SKIP_MESSAGE);

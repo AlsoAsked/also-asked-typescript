@@ -134,7 +134,7 @@ function resolveBinding(
   return { found: false };
 }
 
-export function resolveArg(value: Json, steps: Readonly<Record<string, Json>>): Json {
+function resolveArg(value: Json, steps: Readonly<Record<string, Json>>): Json {
   if (Array.isArray(value)) {
     return value.map((item: Json) => resolveArg(item, steps));
   }
@@ -387,7 +387,7 @@ const CALL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Rejects an argument the concept doesn't take, so a misspelt input can't be silently ignored. */
-export function validateArguments(call: string, args: Readonly<Record<string, Json>>): void {
+function validateArguments(call: string, args: Readonly<Record<string, Json>>): void {
   const allowed = CALL_ARGUMENTS[call];
   if (allowed === undefined) {
     return;
@@ -648,7 +648,7 @@ const META_FIELD_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /** Checks the response metadata of a step's value against the scenario's `meta` expectation. */
-export function checkMeta(stepId: string, actual: unknown, want: Json): string[] {
+function checkMeta(stepId: string, actual: unknown, want: Json): string[] {
   const rawMeta = (actual as Json)?.meta ?? actual;
   if (rawMeta === null || rawMeta === undefined) {
     return [`${stepId}: meta missing`];
@@ -733,7 +733,7 @@ const OUTCOME_KEYS: ReadonlySet<string> = new Set([
   'secretsAbsent',
 ]);
 
-export function checkOutcome(
+function checkOutcome(
   stepId: string,
   actual: unknown,
   expected: Json,
@@ -1171,7 +1171,7 @@ const EXPECT_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /** Checks that the named steps returned values and that no two returned the same normalised value. */
-export function checkDistinctSteps(
+function checkDistinctSteps(
   stepIds: readonly string[],
   steps: Readonly<Record<string, unknown>>,
 ): string[] {

@@ -226,7 +226,6 @@ describe('the model manifest', () => {
     CORPUS_PRESENT
       ? 'checks the model manifest against src/models.ts'
       : `checks the model manifest: ${CORPUS_SKIP_MESSAGE}`,
-    // biome-ignore lint/style/noDoneCallback: Vitest passes the test context, not a done callback.
     (context) => {
       if (!CORPUS_PRESENT) {
         context.skip(CORPUS_SKIP_MESSAGE);
@@ -325,7 +324,6 @@ describe('the model manifest', () => {
       }
     }
     const includesNull = (type: ts.Type): boolean => {
-      // biome-ignore lint/suspicious/noBitwiseOperators: TypeScript type flags are a bitmask.
       if ((type.flags & ts.TypeFlags.Null) !== 0) {
         return true;
       }

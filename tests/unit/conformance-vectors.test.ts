@@ -37,7 +37,6 @@ describe('the conformance checker vectors', () => {
     CORPUS_PRESENT
       ? 'checks the checker vectors'
       : `checks the checker vectors: ${CORPUS_SKIP_MESSAGE}`,
-    // biome-ignore lint/style/noDoneCallback: Vitest passes the test context, not a done callback.
     (context) => {
       if (!CORPUS_PRESENT) {
         context.skip(CORPUS_SKIP_MESSAGE);
@@ -91,7 +90,6 @@ describe('the conformance webhook vectors', () => {
     CORPUS_PRESENT
       ? 'runs the conformance webhook vectors'
       : `runs the conformance webhook vectors: ${CORPUS_SKIP_MESSAGE}`,
-    // biome-ignore lint/style/noDoneCallback: Vitest passes the test context, not a done callback.
     (context) => {
       if (!CORPUS_PRESENT) {
         context.skip(CORPUS_SKIP_MESSAGE);
