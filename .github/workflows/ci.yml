@@ -32,6 +32,8 @@ jobs:
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
     timeout-minutes: 15
     # END template: runner
+    env:
+      MISE_TOOLS: actionlint rumdl shellcheck typos vale zizmor
     steps:
       # BEGIN template: checkout
       - name: Check out
@@ -65,11 +67,9 @@ jobs:
       # END template: install-mise
       # BEGIN template: install-tools
       - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
+        uses: ./.github/actions/install-tools  # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        with:
+          tools: ${{ env.MISE_TOOLS }}
       # END template: install-tools
       - name: Install JavaScript tools
         env:
@@ -122,11 +122,9 @@ jobs:
       # END template: install-mise
       # BEGIN template: install-tools
       - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
+        uses: ./.github/actions/install-tools  # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        with:
+          tools: ${{ env.MISE_TOOLS }}
       # END template: install-tools
       - name: Install JavaScript tools
         env:
@@ -189,11 +187,9 @@ jobs:
       # END template: install-mise
       # BEGIN template: install-tools
       - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
+        uses: ./.github/actions/install-tools  # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        with:
+          tools: ${{ env.MISE_TOOLS }}
       # END template: install-tools
       - name: Install JavaScript tools
         env:
@@ -264,11 +260,9 @@ jobs:
       # END template: install-mise
       # BEGIN template: install-tools
       - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
+        uses: ./.github/actions/install-tools  # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        with:
+          tools: ${{ env.MISE_TOOLS }}
       # END template: install-tools
       - name: Install JavaScript tools
         env:
@@ -303,6 +297,8 @@ jobs:
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i
     timeout-minutes: 15
     # END template: runner
+    env:
+      MISE_TOOLS: bun deno
     steps:
       # BEGIN template: checkout
       - name: Check out
@@ -336,11 +332,9 @@ jobs:
       # END template: install-mise
       # BEGIN template: install-tools
       - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
+        uses: ./.github/actions/install-tools  # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        with:
+          tools: ${{ env.MISE_TOOLS }}
       # END template: install-tools
       - name: Install JavaScript tools
         env:
@@ -350,25 +344,6 @@ jobs:
         env:
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
         run: mise run pack
-      - name: Install Bun and Deno
-        env:
-          BUN_VERSION: 1.4.5
-          BUN_SHA256: 94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
-          DENO_VERSION: 2.9.8
-          DENO_SHA256: e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609
-        run: |
-          bin="$RUNNER_TEMP/runtime-bin"
-          mkdir -p "$bin"
-          curl -fsSL --proto '=https' -m 120 -o "$RUNNER_TEMP/bun.zip" \
-            "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-x64.zip"
-          echo "${BUN_SHA256}  $RUNNER_TEMP/bun.zip" | sha256sum -c -
-          curl -fsSL --proto '=https' -m 120 -o "$RUNNER_TEMP/deno.zip" \
-            "https://github.com/denoland/deno/releases/download/v${DENO_VERSION}/deno-x86_64-unknown-linux-gnu.zip"
-          echo "${DENO_SHA256}  $RUNNER_TEMP/deno.zip" | sha256sum -c -
-          unzip -q -j "$RUNNER_TEMP/bun.zip" 'bun-linux-x64/bun' -d "$bin"
-          unzip -q -j "$RUNNER_TEMP/deno.zip" deno -d "$bin"
-          chmod 0755 "$bin/bun" "$bin/deno"
-          echo "$bin" >> "$GITHUB_PATH"
       - name: Run on Node.js, Bun, Deno and Workers
         env:
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}

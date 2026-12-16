@@ -2,7 +2,7 @@
 
 - Run `mise run check` before pushing; `mise run lint` is the quick subset the pre-push hook runs
   (`mise generate git-pre-commit --hook pre-push --task lint --write`). `check` is everything CI runs except the
-  Bun, Deno and Workers job (`mise run runtimes`, which needs `bun` and `deno` on the PATH), the Node.js 22.12 and
+  Bun, Deno and Workers job (`mise run runtimes`, which needs the mise-installed `bun` and `deno`), the Node.js 22.12 and
   26 legs. The sandbox smoke suite (`mise run smoke`, which needs `ALSOASKED_API_KEY`) runs at release and weekly.
 - `CHANGELOG.md` is for users only: add to it when a change is visible to them, and never for refactors, tests,
   tooling or CI. Keep each entry to one short line saying what changed for the user, with no edge cases, mechanism or
