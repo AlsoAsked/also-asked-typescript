@@ -70,9 +70,6 @@ Search          id, status, depth, language, region, createdAt
 | `getAccount()` | Get the account, its plan and the credits left. |
 | `verifyWebhook(rawBody, headers, signingKey)` | Check a webhook request is from AlsoAsked and read its event. |
 
-Every call above has a doc comment with an example and every property is documented, so your editor (or your coding
-assistant) shows the details where you need them.
-
 ## Search options
 
 <!-- snippet: search_options -->
@@ -165,24 +162,18 @@ app.post(
 app.listen(Number(process.env['PORT'] ?? 3000));
 ```
 
-- The signing key is `ALSOASKED_WEBHOOK_SIGNING_KEY`, read here from `process.env`.
-- Pass the raw body, verify inside the request handler, answer with a 2xx within 30 seconds, and do the work in a
-  queued job.
-- Events can arrive when a search is created, when it starts and when it finishes, and one can be delivered more than
-  once. Deduplicate on `event.eventId`, and let the job check `isComplete` on the search it fetches.
-- One signing key signs live and sandbox events, so the handler ignores the events of the other environment.
+- The signing key is `ALSOASKED_WEBHOOK_SIGNING_KEY`. Pass the raw body, verify inside the request handler, answer with
+  a 2xx within 30 seconds, and do the work in a queued job.
+- One signing key signs live and sandbox events, so the handler ignores events from the other environment. An event
+  can be delivered more than once: deduplicate on `event.eventId` and check `isComplete` on the search you fetch.
 - An event carries the whole search, so a large search is a large request: about 250 MB for 1,000 terms at depth 3.
   `express.raw()` refuses a body over its `limit` (`100kb` by default) before your code runs. Raise it, as the handler
   does, or pass `notifyWebhooks: false` for large searches and collect them with `getSearch()`.
 - In Express, register the route before a global `app.use(express.json())`, so the route gets the raw bytes and the
   JSON parser's own limit doesn't reject the request.
 
-Complete handlers for [Express](https://github.com/AlsoAsked/also-asked-typescript/tree/main/examples/webhooks/express),
-[Fastify](https://github.com/AlsoAsked/also-asked-typescript/tree/main/examples/webhooks/fastify),
-[Hono](https://github.com/AlsoAsked/also-asked-typescript/tree/main/examples/webhooks/hono),
-[Next.js](https://github.com/AlsoAsked/also-asked-typescript/blob/main/examples/nextjs/app/api/webhooks/alsoasked/route.ts)
-and [Cloudflare Workers](https://github.com/AlsoAsked/also-asked-typescript/blob/main/examples/workers/src/webhook.ts)
-are in the examples. Where the framework gives you a web `Request`, pass it whole: `verifyWebhook(request, signingKey)`.
+Other handlers (Fastify, Hono, Next.js and Cloudflare Workers) are in the examples. Where the framework gives you a web
+`Request`, pass it whole: `verifyWebhook(request, signingKey)`.
 
 ## Errors
 
@@ -229,10 +220,8 @@ try {
 | Any error with `searchId` from `performSearch` | A poll failed after the search was created. `retryable` is `false` and the message says so: carry on with `waitForSearch(error.searchId)` and don't perform it again. |
 | `ConfigurationError`, `InvalidArgumentError` | The key, an option or an argument is wrong; nothing was sent. |
 
-The SDK already retries connection failures, 5xx responses and short rate-limit waits, twice by default. The rate limit
-is 200 requests per rolling 5 minutes, per API key and per IP address. Every error has `retryable` and, for support,
-`requestId`. `retryable` says whether sending the same call again is safe, so it is always `false` on an error of
-`performSearch` once the search exists.
+The SDK retries connection failures, 5xx responses and short rate-limit waits, twice by default. Every error has
+`retryable`, which says whether sending the same call again is safe, and `requestId` for support.
 
 ## Retrying without paying twice
 
@@ -291,13 +280,6 @@ console.log(`Credits: ${account.credits}`);
 Every method that calls the API also takes `signal`, an `AbortSignal` that bounds the whole call, retries included:
 `AbortSignal.timeout(60_000)`, for example. A call it ends rejects with the signal's reason, not an SDK error.
 `performSearch()` and `waitForSearch()` take `waitTimeout`, 20 minutes by default.
-
-**Network, proxies and certificate authorities.** Proxy and CA behaviour comes from the runtime's `fetch`, and
-passing `httpClient` is the supported way to change either. Node.js's built-in `fetch` doesn't read `HTTPS_PROXY`
-unless `NODE_USE_ENV_PROXY=1` is set (Node.js 22.21 or later), or you inject a `fetch` that uses a `ProxyAgent` from
-`undici`. Bun and Deno read `HTTPS_PROXY` themselves. On Node.js the SDK trusts the certificate authorities bundled
-with Node.js and those in the file named by `NODE_EXTRA_CA_CERTS`. The conformance wire case records whether the
-runtime used `HTTPS_PROXY`; a proxy is not a requirement.
 
 ## Testing
 
