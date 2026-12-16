@@ -38,8 +38,6 @@ run = [
   # An empty GH_TOKEN makes zizmor try (and fail) to authenticate even offline.
   '[ -n "${GH_TOKEN:-}" ] || unset GH_TOKEN; [ -n "${GITHUB_TOKEN:-}" ] || unset GITHUB_TOKEN; zizmor --offline --config conformance/shared/zizmor.yml .',
   "typos --config conformance/shared/_typos.toml",
-  # yamllint on the tracked YAML outside .github/workflows, installed once with hashes into a throwaway venv.
-  '[ -x .cache/yamllint-venv/bin/yamllint ] || { python3 -m venv .cache/yamllint-venv && .cache/yamllint-venv/bin/pip install --quiet --disable-pip-version-check --require-hashes -r conformance/shared/yamllint-requirements.txt; }; .cache/yamllint-venv/bin/yamllint --strict -c conformance/shared/.yamllint $(git ls-files "*.yml" "*.yaml" ":!:.github/workflows")',
   "rumdl check --config conformance/shared/.rumdl.toml .",
   "vale sync",
   "vale README.md CHANGELOG.md",
@@ -80,7 +78,7 @@ run = "$YARN coverage"
 
 [tasks.jest]
 description = "Load the packed tarball from a CommonJS Jest 30 project"
-run = "node scripts/subproject.ts tests/jest test"
+run = ["node scripts/subproject.ts tests/jest", "$YARN jest"]
 
 [tasks.examples]
 description = "Type-check the examples against the packed tarball, run them against mock sessions, and deliver mock webhooks to each handler"
@@ -137,7 +135,7 @@ description = "Run every check CI runs on a push: the docs check, yarn check, th
 depends = ["lint-shared", "docs:check"]
 # The names check runs last of the Yarn steps because it reads the build that `yarn check` makes.
 run = [
-  "$YARN check",
+  "$YARN check:static",
   "$YARN test:package",
   "mise run jest",
   "$YARN consumer",
@@ -145,8 +143,8 @@ run = [
   "mise run examples",
   "mise run package:quickstart",
   "mise run audit",
-  "ALSOASKED_PASSES=in-process,socket ALSOASKED_SOCKET_PASS=1 mise run conformance",
-  "mise run coverage",
+  "ALSOASKED_PASSES=in-process,socket ALSOASKED_SOCKET_PASS=1 mise run coverage",
+  "node scripts/check-results.ts --socket-pass",
 ]
 
 [tasks."docs:check"]

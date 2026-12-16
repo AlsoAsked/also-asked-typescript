@@ -6,7 +6,7 @@
  *
  * It generates the body, then decodes it in a fresh process with `tests/package/memory-decode.mjs`, so the peak is
  * the decode's own. It records a figure for the docs page and the release runbook and gates nothing except that the
- * decode must complete. It runs in each release's verify job and on demand, not on every push.
+ * decode must complete. It runs on demand, not on every push or release (CONTRACT.md: Large bodies).
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

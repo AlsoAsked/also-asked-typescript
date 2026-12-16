@@ -1,10 +1,10 @@
 # Examples
 
 Every example is one complete program or handler. The directory is a separate project with its own `yarn.lock`, so
-framework dependencies stay out of the SDK's manifest and lockfile, and it installs the packed
-SDK tarball, not the source. Next.js and Cloudflare Workers each have a package of their own below it.
+framework dependencies stay out of the SDK's manifest and lockfile, and it installs the packed SDK tarball, not the
+source. Next.js and Cloudflare Workers code sits below it and is type-checked with their own `tsconfig.json`.
 
-To check them all from the repo root, run `yarn examples` (type-checks the three packages against the tarball), then
+To check them all from the repo root, run `yarn examples` (type-checks them all against the tarball), then
 `node scripts/run-examples.ts` (runs the core examples against mock sessions and compares their output with
 `expected/`) and `node scripts/run-handlers.ts` (delivers signed webhooks from the mock server to each handler).
 

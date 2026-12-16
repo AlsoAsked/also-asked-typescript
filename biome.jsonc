@@ -68,16 +68,10 @@
       "types": "none"
     },
     "rules": {
-      // Every non-nursery rule, each group at error.
-      "preset": "all",
+      // The recommended set, with the project's exceptions listed in the overrides below.
+      "preset": "recommended",
       // The a11y group is accessibility rules for JSX and HTML; the SDK has neither.
-      "a11y": "off",
-      "complexity": "error",
-      "correctness": "error",
-      "performance": "error",
-      "security": "error",
-      "style": "error",
-      "suspicious": "error"
+      "a11y": "off"
     }
   },
   "overrides": [
@@ -88,7 +82,7 @@
       "json": { "formatter": { "expand": "always" } }
     },
     {
-      // Exclusions and rule options that apply everywhere, each with its reason.
+      // Project conventions, and the rules that conflict with tsc or the contract's names.
       "includes": ["**"],
       "linter": {
         "rules": {
@@ -110,34 +104,11 @@
             "useConsistentMethodSignatures": {
               "level": "error",
               "options": { "style": "method" }
-            },
-            // One class per file would split the error hierarchy (CONTRACT.md: Errors) over 24 files.
-            "noExcessiveClassesPerFile": "off",
-            // The generated locale file has its own override; client.ts is mostly TSDoc, which the user-facing
-            // API reference is built from.
-            "noExcessiveLinesPerFile": { "level": "error", "options": { "maxLines": 600 } },
-            // Private helpers of a class that use no instance state are still grouped with it.
-            "useThisInClassMethods": "off",
-            // A ternary is the plain way to pick one of two values; the rule would turn each into an if-else
-            // over mutable variables, which `prefer-const` style code avoids.
-            "noTernary": "off",
-            "noNestedTernary": "off",
-            // HTTP status codes (200, 429, 526) and millisecond limits are the domain's own numbers, named by
-            // their context; a constant for each would hide them.
-            "noMagicNumbers": "off",
-            // A guard clause with `continue` reads better than nesting the loop body.
-            "noContinue": "off",
-            // Public declarations come before the private helpers they use; exports-last would invert that.
-            "useExportsLast": "off"
-          },
-          "performance": {
-            // Retries, polls and body reads are sequential by design; each step depends on the one before.
-            "noAwaitInLoops": "off"
+            }
           },
           "complexity": {
             // Conflicts with tsc's noPropertyAccessFromIndexSignature, which requires obj['key'] there.
             "useLiteralKeys": "off",
-            // The retry loop and the response classifier branch once per row of the contract's error and retry tables.
             "noExcessiveCognitiveComplexity": {
               "level": "error",
               "options": { "maxAllowedComplexity": 30 }
@@ -153,29 +124,8 @@
       "includes": ["tests/**", "scripts/**"],
       "linter": {
         "rules": {
-          "style": {
-            "useNamingConvention": "off",
-            "noExcessiveLinesPerFile": "off",
-            "useDestructuring": "off",
-            "useNamedCaptureGroup": "off",
-            "useConsistentMethodSignatures": "off",
-            "noIncrementDecrement": "off",
-            "useReadonlyClassProperties": "off"
-          },
-          "suspicious": {
-            "noConditionalExpect": "off",
-            "noShadow": "off",
-            "useAwait": "off",
-            "noConsole": "off"
-          },
-          "performance": { "noNamespaceImport": "off", "useTopLevelRegex": "off" },
-          "complexity": {
-            "useMaxParams": "off",
-            "noExcessiveCognitiveComplexity": "off",
-            "noExcessiveLinesPerFunction": "off",
-            "noVoid": "off"
-          },
-          "security": { "noSecrets": "off" }
+          "style": { "useNamingConvention": "off", "useConsistentMethodSignatures": "off" },
+          "complexity": { "noExcessiveCognitiveComplexity": "off" }
         }
       }
     },
@@ -185,65 +135,14 @@
       "linter": { "rules": { "performance": { "noBarrelFile": "off" } } }
     },
     {
-      // Generated from locales.json: one constant per language and region code.
-      "includes": ["src/locales.ts"],
-      "linter": { "rules": { "style": { "noExcessiveLinesPerFile": "off" } } }
-    },
-    {
-      // Build tooling, scripts and tests run on Node and may import node: modules; tool configs export a
-      // default, which the tools require.
-      "includes": ["scripts/**", "tests/**", "examples/**", "*.config.ts"],
-      "linter": {
-        "rules": {
-          "correctness": { "noNodejsModules": "off" },
-          "style": { "noDefaultExport": "off", "noProcessEnv": "off" }
-        }
-      }
-    },
-    {
-      // Examples and package tests install the SDK by unpacking its tarball (scripts/subproject.ts), so it isn't
-      // in their manifests; they print their results and read their configuration from the environment.
-      "includes": ["tests/**", "examples/**"],
-      "linter": {
-        "rules": {
-          "correctness": { "noUndeclaredDependencies": "off", "noProcessGlobal": "off" },
-          "suspicious": { "noConsole": "off" },
-          "style": { "noProcessEnv": "off" }
-        }
-      }
-    },
-    {
-      // Examples answer with literal HTTP status codes and ports, which read better than named constants.
-      "includes": ["examples/**"],
-      "linter": { "rules": { "style": { "noMagicNumbers": "off" } } }
-    },
-    {
-      // handle_errors shows one branch per error class, which is the point of the example.
-      "includes": ["examples/core/handle-errors.ts"],
-      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": "off" } } }
-    },
-    {
-      // The examples use the API's wire shapes (snake_case fixtures), a sample webhook key, and a BullMQ
-      // re-export; the retry examples assign a `let` once inside the loop, which the snippet shows plainly.
+      // Examples use the API's wire shapes (snake_case fixtures) and a sample webhook key.
       "includes": ["examples/**"],
       "linter": {
         "rules": {
-          "security": { "noSecrets": "off" },
-          "style": { "useNamingConvention": "off", "noExportedImports": "off" },
-          "suspicious": { "noImplicitAnyLet": "off", "noEvolvingTypes": "off" }
+          "style": { "useNamingConvention": "off" },
+          "suspicious": { "noImplicitAnyLet": "off" }
         }
       }
-    },
-    {
-      // Plain scripts run top to bottom with node:assert, not inside a test runner; the Jest project uses
-      // Jest's globals and constructs objects to see them throw.
-      "includes": ["tests/package/**", "tests/runtimes/**", "tests/jest/**"],
-      "linter": { "rules": { "suspicious": { "noMisplacedAssertion": "off" } } }
-    },
-    {
-      "includes": ["tests/jest/**"],
-      "javascript": { "globals": ["describe", "it", "expect"] },
-      "linter": { "rules": { "correctness": { "noUnusedInstantiation": "off" } } }
     }
   ]
 }

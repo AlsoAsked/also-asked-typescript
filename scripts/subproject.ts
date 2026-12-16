@@ -1,6 +1,6 @@
 /**
- * Installs a nested project (examples/, tests/consumer/, tests/package/) from its own lockfile, then unpacks the
- * packed SDK tarball into its node_modules, so it uses the package exactly as npm would install it.
+ * Installs a nested project that has a manifest and lockfile (examples/, tests/consumer/) from its own lockfile, then
+ * unpacks the packed SDK tarball into its node_modules, so it uses the package exactly as npm would install it.
  *
  * Usage: node scripts/subproject.ts <dir> [<script>] [--update-lockfile]
  *
@@ -33,11 +33,13 @@ if (!existsSync(tarball)) {
   throw new Error(`${tarball} doesn't exist; run \`node scripts/pack.ts\` first`);
 }
 
-const install = ['install'];
-if (flags['update-lockfile'] !== true) {
-  install.push('--immutable');
+if (existsSync(`${project}/package.json`)) {
+  const install = ['install'];
+  if (flags['update-lockfile'] !== true) {
+    install.push('--immutable');
+  }
+  runYarn(install, project);
 }
-runYarn(install, project);
 
 const target = `${project}/node_modules/alsoasked`;
 rmSync(target, { recursive: true, force: true });

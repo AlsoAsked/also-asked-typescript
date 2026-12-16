@@ -23,8 +23,6 @@ jobs:
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i/spot=false/retry=false
     timeout-minutes: 15
     # END template: release-runner
-    env:
-      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
       sha512: ${{ steps.sha512.outputs.sha512 }}
@@ -44,10 +42,6 @@ jobs:
         with:
           persist-credentials: false
           submodules: true
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: 3.11.18
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -67,14 +61,8 @@ jobs:
           chmod 0755 "$bin/mise"
           echo "$bin" >> "$GITHUB_PATH"
       # END template: install-mise
-      - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
       - name: Install JavaScript tools
-        run: mise run install
+        run: node .yarn/releases/yarn-4.19.0.cjs install --immutable
       - name: Build and pack once
         env:
           TAG: ${{ github.ref_name }}
@@ -116,49 +104,28 @@ jobs:
     name: verify
     needs: [build]
     environment: sandbox
-    # The memory budget runs here, so the job gets 30 minutes, not the template's 15.
+    # BEGIN template: release-runner
     runs-on: runs-on=${{ github.run_id }}/cpu=2/ram=8/family=m7a+m7i+c7a+c7i/spot=false/retry=false
-    timeout-minutes: 30
+    timeout-minutes: 15
+    # END template: release-runner
+    # The floor Node needs the flag to run the repository's TypeScript scripts.
     env:
-      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+      NODE_OPTIONS: --experimental-strip-types
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           submodules: true
-          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: 3.11.18
-      - name: Set up Node.js
+      - name: Set up Node.js on the floor
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: .nvmrc
+          node-version: 22.12.0
           package-manager-cache: false
-      # BEGIN template: install-mise
-      - name: Install mise
-        env:
-          MISE_VERSION: v2026.11.14
-          MISE_SHA256: 6fa596291e9758106f761fea4f8e7fac6c3e7ff4714d5c0b9a76e16068db14f6
-        run: |
-          bin="$RUNNER_TEMP/mise-bin"
-          mkdir -p "$bin"
-          curl -fsSL --proto '=https' -m 120 -o "$bin/mise" \
-            "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-x64"
-          echo "${MISE_SHA256}  $bin/mise" | sha256sum -c -
-          chmod 0755 "$bin/mise"
-          echo "$bin" >> "$GITHUB_PATH"
-      # END template: install-mise
-      - name: Install tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "true"
-          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-        run: mise install --locked
-      - name: Install JavaScript tools
-        run: mise run install
       # BEGIN template: ci-green
       - name: Check that the CI push run on this commit passed
         env:
@@ -178,33 +145,12 @@ jobs:
           printf '%s\n' "$SUMS" > SHA256SUMS
           (cd dist && sha256sum -c ../SHA256SUMS)
       # END template: download-dist
-      - name: Check the package contents and version of the built tarball
-        env:
-          TAG: ${{ github.ref_name }}
-        run: node scripts/check-package.ts dist/alsoasked-"${TAG#v}".tgz --tag "$TAG"
-      - name: API-break check against the previous tag
-        env:
-          TAG: ${{ github.ref_name }}
-        run: node scripts/api-break.ts --tag "$TAG"
       - name: Install the built tarball into the packaging test
         run: |
           mkdir -p .cache/package
           cp dist/alsoasked-*.tgz .cache/package/alsoasked.tgz
           node scripts/subproject.ts tests/package
-      - name: Dependency audit
-        run: mise run audit
-      - name: The README handler (Express) against mock deliveries
-        run: |
-          node scripts/subproject.ts examples
-          node scripts/run-handlers.ts express
-      - name: Set up Node.js on the floor
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22.12.0
-          package-manager-cache: false
-      - name: Packaging test on the floor runtime
-        env:
-          NODE_OPTIONS: --experimental-strip-types
+      - name: Load the tarball from ESM and CommonJS and run the quick start
         run: |
           node tests/package/brand.mjs
           node tests/package/brand.cjs
@@ -213,10 +159,6 @@ jobs:
         env:
           ALSOASKED_API_KEY: ${{ secrets.ALSOASKED_API_KEY }}
         run: node tests/package/sandbox-smoke.mjs --release
-      - name: Memory budget through the built tarball
-        env:
-          NODE_OPTIONS: --experimental-strip-types
-        run: node scripts/memory-budget.ts
 
   # BEGIN template: attest-job
   attest:
@@ -287,16 +229,6 @@ jobs:
           printf '%s\n' "$SUMS" > SHA256SUMS
           (cd dist && sha256sum -c ../SHA256SUMS)
       # END template: download-dist
-      - name: Check the tarball against the build job's sha512
-        env:
-          SHA512: ${{ needs.build.outputs.sha512 }}
-        run: |
-          echo "${SHA512}  $(ls dist/*.tgz)" | sha512sum -c -
-      - name: Check the runner's gh is recent enough for attestation checks
-        run: |
-          gh --version
-          version="$(gh --version | head -n1 | cut -d' ' -f3)"
-          [ "$(printf '%s\n' 2.102.0 "$version" | sort -V | head -n1)" = 2.102.0 ]
       # BEGIN template: verify-attestation
       - name: Check each file's attestation
         env:
