@@ -22,6 +22,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 - Runtime options of the wrong type raise `ConfigurationError`, and `fromEnv({ baseUrl })` no longer reads
   `ALSOASKED_BASE_URL`.
 - The examples now handle unknown outcomes and long waits the way a real program needs to.
+- Response decoding uses standard JSON number and timestamp handling.
+- Response compression is left to the runtime's HTTP stack.
 
 ### Security
 

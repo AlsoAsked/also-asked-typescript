@@ -45,33 +45,6 @@ const INT32_LIMIT = 2_147_483_648;
 const INT64_MIN = -(2 ** 63);
 const INT64_LIMIT = 2 ** 63;
 
-/** An exact JSON number token whose value can't be represented faithfully as a JavaScript number. */
-interface LargeInteger {
-  readonly raw: string;
-  readonly integer: boolean;
-  readonly inInt64: boolean;
-}
-
-/** The marker objects parseJson() itself built; a server response can't forge one by its shape. */
-const largeIntegerMarkers = new WeakSet<object>();
-
-/** Recognises a marker object parseJson() substituted for a number token it must range-check exactly. */
-function largeIntegerOf(value: unknown): LargeInteger | null {
-  if (typeof value !== 'object' || value === null || !largeIntegerMarkers.has(value)) {
-    return null;
-  }
-  if (!isObject(value)) {
-    return null;
-  }
-  const raw = value['raw'];
-  const integer = value['integer'];
-  const inInt64 = value['inInt64'];
-  if (typeof raw !== 'string' || typeof integer !== 'boolean' || typeof inInt64 !== 'boolean') {
-    return null;
-  }
-  return { raw, integer, inInt64 };
-}
-
 /**
  * Reads an integral JSON number in a model field's declared range. A wrong type, a fraction or a value outside
  * the range decodes like a missing field (CONTRACT.md, "Responses" and "Decoding").
@@ -92,19 +65,8 @@ function asInt32(value: unknown): number | null {
   return asIntegerInRange(value, INT32_MIN, INT32_LIMIT);
 }
 
-/**
- * An int64 field. Tokens outside the safe-integer range arrive as exact markers from parseJson(); a plain number
- * uses the bounds where 2^63 is out of range, since the highest int64 value rounds to 2^63 as a JavaScript number.
- */
+/** An int64 field: fractional, wrong-typed and out-of-range values decode like a missing field. */
 function asInt64(value: unknown): number | null {
-  if (typeof value !== 'number') {
-    const marker = largeIntegerOf(value);
-    if (marker === null || !marker.integer || !marker.inInt64) {
-      return null;
-    }
-    const number = Number(marker.raw);
-    return Number.isFinite(number) && Number.isInteger(number) ? number : null;
-  }
   return asIntegerInRange(value, INT64_MIN, INT64_LIMIT);
 }
 
@@ -113,76 +75,28 @@ function asBoolean(value: unknown): boolean | null {
 }
 
 function asNumber(value: unknown): number | null {
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : null;
-  }
-  const marker = largeIntegerOf(value);
-  if (marker === null) {
-    return null;
-  }
-  const number = Number(marker.raw);
-  return Number.isFinite(number) ? number : null;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 export function asList(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? (value as readonly unknown[]) : [];
 }
 
-const RFC3339 =
-  /^(?<year>[0-9]{4})-(?<month>[0-9]{2})-(?<day>[0-9]{2})[Tt](?<hour>[0-9]{2}):(?<minute>[0-9]{2}):(?<second>[0-9]{2})(?:\.(?<fraction>[0-9]+))?(?:[Zz]|(?<sign>[+-])(?<offsetHours>[0-9]{2}):(?<offsetMinutes>[0-9]{2}))$/u;
-const MILLISECONDS_PER_MINUTE = 60_000;
+const ENDS_WITH_OFFSET = /(?:[Zz]|[+-][0-9]{2}:?[0-9]{2})$/u;
 
 /**
- * Reads a wire timestamp: only an RFC 3339 date-time with `Z` or a numeric offset that names a real date and
- * time, converted to UTC with its fraction truncated to milliseconds (CONTRACT.md, "Responses"). `Date.parse`
- * would read a zone-less value as local time and accept a date alone, so the form is matched first.
+ * Reads a wire timestamp with the standard RFC 3339 / ISO 8601 parser, requiring an offset so a zone-less or
+ * date-only value isn't read as local time (CONTRACT.md, "Responses").
  *
  * @param value - The wire value.
  * @returns The time, or null for anything else, which decodes as if the field were missing.
  */
 function asDate(value: unknown): Date | null {
-  const parts = typeof value === 'string' ? RFC3339.exec(value)?.groups : undefined;
-  if (parts === undefined) {
+  if (typeof value !== 'string' || !ENDS_WITH_OFFSET.test(value)) {
     return null;
   }
-  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = [
-    parts['year'],
-    parts['month'],
-    parts['day'],
-    parts['hour'],
-    parts['minute'],
-    parts['second'],
-  ].map(Number);
-  const millis = Number((parts['fraction'] ?? '').slice(0, 3).padEnd(3, '0'));
-  const sign = parts['sign'];
-  const offsetHours = Number(parts['offsetHours'] ?? 0);
-  const offsetMinutesPart = Number(parts['offsetMinutes'] ?? 0);
-  if (
-    year < 1 ||
-    hour > 23 ||
-    minute > 59 ||
-    second > 59 ||
-    offsetHours > 23 ||
-    offsetMinutesPart > 59
-  ) {
-    return null;
-  }
-  const offsetMinutes =
-    sign === undefined ? 0 : (sign === '-' ? -1 : 1) * (offsetHours * 60 + offsetMinutesPart);
-  const date = new Date(0);
-  date.setUTCFullYear(year, month - 1, day);
-  date.setUTCHours(hour, minute, second, millis);
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  const utc = new Date(date.getTime() - offsetMinutes * MILLISECONDS_PER_MINUTE);
-  const utcYear = utc.getUTCFullYear();
-  // The offset conversion must stay within years 0001 through 9999 (CONTRACT.md, "Responses").
-  return utcYear < 1 || utcYear > 9999 ? null : utc;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? null : new Date(time);
 }
 
 function decodeResult(wire: unknown): Result {
@@ -335,183 +249,6 @@ export function decodeFieldErrors(wire: unknown): readonly FieldError[] {
   });
 }
 
-const JSON_NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/uy;
-const INTEGER_TOKEN =
-  /^(?<negative>-?)(?<int>0|[1-9][0-9]*)(?:\.(?<fraction>[0-9]+))?(?:[eE](?<exponent>[+-]?[0-9]+))?$/u;
-const LEADING_ZEROS = /^0+/u;
-const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
-const INT64_MAX_BIGINT = 9_223_372_036_854_775_807n;
-const INT64_MIN_MAGNITUDE = 9_223_372_036_854_775_808n;
-
-function largeIntegerMarker(token: string, integer: boolean, inInt64: boolean): LargeInteger {
-  return { raw: token, integer, inInt64 };
-}
-
-/** The exact magnitude of a number token whose digits are non-zero, when it is mathematically an integer. */
-function exactMagnitude(
-  digits: string,
-  fractionLength: number,
-  exponent: number,
-): { readonly integer: boolean; readonly magnitude: bigint | null } {
-  const scale = exponent - fractionLength;
-  if (scale < 0) {
-    const needed = -scale;
-    if (!Number.isFinite(needed) || needed > digits.length) {
-      return { integer: false, magnitude: null };
-    }
-    const split = digits.length - needed;
-    if (digits.slice(split) !== '0'.repeat(needed)) {
-      return { integer: false, magnitude: null };
-    }
-    const trimmed = digits.slice(0, split);
-    return {
-      integer: true,
-      magnitude: trimmed.length > 20 ? null : BigInt(trimmed),
-    };
-  }
-  if (scale > 0) {
-    if (digits.length + scale > 20) {
-      return { integer: true, magnitude: null };
-    }
-    return { integer: true, magnitude: BigInt(`${digits}${'0'.repeat(scale)}`) };
-  }
-  return { integer: true, magnitude: digits.length > 20 ? null : BigInt(digits) };
-}
-
-/**
- * The replacement marker for a JSON number token whose exact integrality or int64 range a JavaScript number
- * can't preserve, or null to leave the token for JSON.parse().
- */
-function largeIntegerReplacement(token: string): LargeInteger | null {
-  const parts = INTEGER_TOKEN.exec(token)?.groups;
-  if (parts === undefined) {
-    return null;
-  }
-  const intPart = parts['int'] ?? '0';
-  const fraction = parts['fraction'] ?? '';
-  const digits = `${intPart}${fraction}`.replace(LEADING_ZEROS, '');
-  if (digits === '') {
-    return null;
-  }
-  const exponentText = parts['exponent'];
-  const exponent = exponentText === undefined ? 0 : Number(exponentText);
-  if (!Number.isFinite(exponent)) {
-    if (exponentText?.startsWith('-') !== true) {
-      return largeIntegerMarker(token, true, false);
-    }
-    return Number.isInteger(Number(token)) ? largeIntegerMarker(token, false, false) : null;
-  }
-  const { integer, magnitude } = exactMagnitude(digits, fraction.length, exponent);
-  if (!integer) {
-    return Number.isInteger(Number(token)) ? largeIntegerMarker(token, false, false) : null;
-  }
-  if (magnitude === null) {
-    return largeIntegerMarker(token, true, false);
-  }
-  if (magnitude <= MAX_SAFE_BIGINT) {
-    return null;
-  }
-  const negative = parts['negative'] === '-';
-  const limit = negative ? INT64_MIN_MAGNITUDE : INT64_MAX_BIGINT;
-  return largeIntegerMarker(token, true, magnitude <= limit);
-}
-
-/**
- * Replaces every JSON number token outside the range JavaScript represents exactly with a temporary placeholder,
- * leaving strings and ordinary numbers untouched so JSON.parse() can do the rest.
- */
-function replaceLargeIntegerTokens(text: string): {
-  readonly text: string;
-  readonly replacements: ReadonlyMap<string, LargeInteger> | null;
-} {
-  let output: string[] | null = null;
-  let replacements: Map<string, LargeInteger> | null = null;
-  let nonce: string | null = null;
-  let next = 0;
-  let copied = 0;
-  let index = 0;
-  while (index < text.length) {
-    const code = text.charCodeAt(index);
-    if (code === 0x22) {
-      index += 1;
-      while (index < text.length) {
-        const current = text.charCodeAt(index);
-        if (current === 0x5c) {
-          index += 2;
-          continue;
-        }
-        if (current === 0x22) {
-          index += 1;
-          break;
-        }
-        index += 1;
-      }
-      continue;
-    }
-    if (code === 0x2d || (code >= 0x30 && code <= 0x39)) {
-      JSON_NUMBER.lastIndex = index;
-      const match = JSON_NUMBER.exec(text);
-      if (match !== null) {
-        const [token = ''] = match;
-        const replacement = largeIntegerReplacement(token);
-        if (replacement !== null) {
-          nonce ??= `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
-          const placeholder = `__alsoasked_large_integer_${nonce}_${String(next)}__`;
-          next += 1;
-          output ??= [];
-          replacements ??= new Map();
-          replacements.set(placeholder, replacement);
-          output.push(text.slice(copied, index), JSON.stringify(placeholder));
-          copied = index + token.length;
-        }
-        index += token.length;
-        continue;
-      }
-    }
-    index += 1;
-  }
-  if (output === null) {
-    return { text, replacements: null };
-  }
-  output.push(text.slice(copied));
-  return { text: output.join(''), replacements };
-}
-
-/** Turns the placeholders parseJson() left in a parsed value into marked marker objects. */
-function materializeLargeIntegers(
-  value: unknown,
-  replacements: ReadonlyMap<string, LargeInteger>,
-): unknown {
-  if (typeof value === 'string') {
-    const found = replacements.get(value);
-    if (found === undefined) {
-      return value;
-    }
-    const marker = largeIntegerMarker(found.raw, found.integer, found.inInt64);
-    largeIntegerMarkers.add(marker);
-    return marker;
-  }
-  if (Array.isArray(value)) {
-    for (const [index, item] of value.entries()) {
-      const materialized = materializeLargeIntegers(item, replacements);
-      if (materialized !== item) {
-        value[index] = materialized;
-      }
-    }
-    return value;
-  }
-  if (isObject(value)) {
-    for (const key of Object.keys(value)) {
-      const item = value[key];
-      const materialized = materializeLargeIntegers(item, replacements);
-      if (materialized !== item) {
-        Reflect.set(value, key, materialized);
-      }
-    }
-  }
-  return value;
-}
-
 /**
  * Parses a response body's JSON.
  *
@@ -526,11 +263,7 @@ export function parseJson(body: Uint8Array): unknown {
     // `ignoreBOM` keeps a leading byte order mark, which then fails the parse: a body that starts with one isn't
     // JSON text (CONTRACT.md, "Responses" and "Webhooks").
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body);
-    const replaced = replaceLargeIntegerTokens(text);
-    const parsed = JSON.parse(replaced.text) as unknown;
-    return replaced.replacements === null
-      ? parsed
-      : materializeLargeIntegers(parsed, replaced.replacements);
+    return JSON.parse(text) as unknown;
   } catch (error) {
     throw new DecodeError(
       `body isn't JSON: ${error instanceof Error ? error.message : 'invalid'}`,

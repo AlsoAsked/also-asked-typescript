@@ -3,8 +3,7 @@ import type { Exchange } from './call.ts';
 import type { ClientConfig } from './config.ts';
 import { REQUEST_TIMEOUT_OTHER } from './defaults.ts';
 import { isRecord } from './guards.ts';
-import { endsBeforeJsonDoes } from './json-scan.ts';
-import { Reply } from './reply.ts';
+import { isDecodedEncoding, Reply } from './reply.ts';
 import { raceAbort, type Seams } from './seams.ts';
 
 function isResponse(value: unknown): value is Response {
@@ -24,6 +23,49 @@ export class InvalidResponseError extends TypeError {
   constructor() {
     super('The httpClient did not return a Response.');
   }
+}
+
+/**
+ * Whether a decoded body starts like a JSON object or array and ends before that document closes. Node, Bun and
+ * Deno decode gzip and deflate inside `fetch` with a lenient final flush, so a compressed stream cut inside its
+ * JSON reaches the SDK as a shorter valid-looking body; this detects that cut body.
+ */
+function endsBeforeJsonDoes(body: Uint8Array): boolean {
+  let start = 0;
+  while (
+    start < body.length &&
+    (body[start] === 0x20 || body[start] === 0x0a || body[start] === 0x0d || body[start] === 0x09)
+  ) {
+    start += 1;
+  }
+  if (body[start] !== 0x7b && body[start] !== 0x5b) {
+    return false;
+  }
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < body.length; index += 1) {
+    const byte = body[index];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (byte === 0x5c) {
+        escaped = true;
+      } else if (byte === 0x22) {
+        inString = false;
+      }
+    } else if (byte === 0x22) {
+      inString = true;
+    } else if (byte === 0x7b || byte === 0x5b) {
+      depth += 1;
+    } else if (byte === 0x7d || byte === 0x5d) {
+      depth -= 1;
+      if (depth === 0) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 /** The reason an attempt's own timer aborted it: the time to headers or the body inactivity limit passed. */
@@ -245,19 +287,16 @@ export class Transport {
   ): Promise<Reply> {
     const headers = this.#pairs(response);
     const body = await this.#readBody(exchange, response, signal, controller);
-    // `fetch` decodes the Content-Encoding itself and doesn't say when a compressed stream ended early, so a
-    // compressed 2xx body that starts like a JSON document and stops before one can end counts as a cut-off
-    // transfer. Any other compressed body is a complete response the decoder judges.
     const encoding = response.headers.get('content-encoding');
     if (
       response.status >= 200 &&
       response.status < 300 &&
+      body.length > 0 &&
       encoding !== null &&
-      encoding.toLowerCase() !== 'identity' &&
+      isDecodedEncoding(encoding) &&
       endsBeforeJsonDoes(body)
     ) {
-      // The error `fetch` itself raises for a body cut off mid-stream, so the caller sees the same failure.
-      throw new TypeError('terminated', { cause: new Error('the compressed body ended early') });
+      throw new Error('the compressed body ended early');
     }
     if (response.redirected) {
       // An injected `fetch` that followed a redirect: the answer came from another host, so it counts as the

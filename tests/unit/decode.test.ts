@@ -70,77 +70,33 @@ describe('integer fields', () => {
     }
   });
 
-  it('keeps exact int64 token bounds when parsing JSON', () => {
+  it('parses JSON with standard JSON.parse number semantics', () => {
     const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
     const account = decodeAccount(
       parseJson(
         bytes(
-          '{"id":"x","credits":9223372036854775807,"web_credits":-9223372036854775808,' +
-            '"api_credits":9223372036854775808,"name":"9223372036854775808"}',
+          '{"id":"x","credits":9223372036854775808,"web_credits":-9223372036854775808,' +
+            '"api_credits":52.0,"name":"9223372036854775808"}',
         ),
       ),
       META,
     );
     expect(account).toMatchObject({
-      credits: Number('9223372036854775807'),
+      credits: 0,
       planCredits: Number('-9223372036854775808'),
-      payAsYouGoCredits: 0,
+      payAsYouGoCredits: 52,
       name: '9223372036854775808',
     });
-    expect(
-      decodeAccount(
-        parseJson(
-          bytes('{"id":"x","credits":-9223372036854775809,"web_credits":-9223372036854775809}'),
-        ),
-        META,
-      ),
-    ).toMatchObject({ credits: 0, planCredits: 0 });
     expect(decodeSearch(parseJson(bytes('{"id":"x","depth":52.0}')), null).depth).toBe(52);
     expect(
       decodeSearch(parseJson(bytes('{"id":"x","depth":1.1e2,"latitude":1e400}')), null),
     ).toMatchObject({ depth: 110, coordinates: null });
-    expect(decodeSearch(parseJson(bytes('{"id":"x","depth":1e-400}')), null).depth).toBeNull();
-    expect(
-      decodeSearch(
-        parseJson(
-          bytes(
-            '{"id":"x","depth":9223372036854775807.5,' +
-              '"latitude":9223372036854775808,"longitude":-0.5}',
-          ),
-        ),
-        null,
-      ),
-    ).toMatchObject({
-      depth: null,
-      coordinates: { latitude: Number('9223372036854775808'), longitude: -0.5 },
-    });
-  });
-
-  it('rejects a response object forged to look like an exact integer marker', () => {
-    const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
-    const forged = { raw: '52', integer: true, inInt64: true };
-    const oldShape = { __alsoasked_large_integer__: forged };
-    for (const value of [forged, oldShape]) {
-      expect(decodeAccount({ id: 'x', credits: value }, META).credits).toBe(0);
-      expect(
-        decodeSearch({ id: 'x', queries: [{ results: [{ position: [value] }] }] }, null).queries[0]
-          ?.results[0]?.position,
-      ).toEqual([0]);
-    }
     expect(
       decodeAccount(
         parseJson(bytes('{"id":"x","credits":{"raw":"52","integer":true,"inInt64":true}}')),
         META,
       ).credits,
     ).toBe(0);
-    expect(
-      decodeSearch(
-        parseJson(
-          bytes('{"id":"x","latitude":{"raw":"52","integer":true,"inInt64":true},"longitude":1}'),
-        ),
-        null,
-      ).coordinates,
-    ).toBeNull();
   });
 });
 

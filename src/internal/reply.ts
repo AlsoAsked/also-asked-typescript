@@ -34,6 +34,12 @@ const DECODED_ENCODINGS: ReadonlySet<string> = new Set([
   'zstd',
 ]);
 
+/** Whether `fetch` decodes every coding in a `Content-Encoding` header value. */
+export function isDecodedEncoding(value: string): boolean {
+  const tokens = value.split(',').map((token) => token.trim().toLowerCase());
+  return tokens.every((token) => DECODED_ENCODINGS.has(token));
+}
+
 /** One HTTP response, with its body read. */
 export class Reply {
   readonly status: number;
@@ -66,16 +72,16 @@ export class Reply {
   }
 
   /**
-   * The `Content-Encoding` of a 2xx the stack left undecoded, or null: `fetch` decodes only the names in
-   * {@link DECODED_ENCODINGS}, so any other token means the body is still encoded.
+   * The `Content-Encoding` of a non-empty 2xx body the stack left undecoded, or null: `fetch` decodes only the
+   * names in {@link DECODED_ENCODINGS}, so any other token means the body is still encoded. Empty bodies stay
+   * empty regardless of encoding.
    */
   get undecodedEncoding(): string | null {
     const value = this.header('Content-Encoding');
-    if (this.status < 200 || this.status >= 300 || value === null) {
+    if (this.status < 200 || this.status >= 300 || value === null || this.body.length === 0) {
       return null;
     }
-    const tokens = value.split(',').map((token) => token.trim().toLowerCase());
-    return tokens.every((token) => DECODED_ENCODINGS.has(token)) ? null : value.trim();
+    return isDecodedEncoding(value) ? null : value.trim();
   }
 
   /**

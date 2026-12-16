@@ -28,9 +28,6 @@ export const NOW = 1_796_126_400;
 export const WEBHOOK_KEY =
   'a4eada62142bd9a915beed71244e83bb7651c34e0d1d29f30c40ed07480134d41b3844904db156b903ec130d1cb0a5cf';
 
-/** A header set that marks a body as gzip-compressed. */
-export const GZIP = { 'content-encoding': 'gzip' };
-
 export const ACCOUNT = {
   id: '6G8QgoK9ar0E1pB7Rl0LN5mxljdAvBWb',
   name: 'Example',
