@@ -232,6 +232,13 @@ describe('webhook inputs', () => {
     );
   });
 
+  it('refuses an unknown option name', async () => {
+    const request = new Request('https://example.com/webhook', { method: 'POST', body: '{}' });
+    await expect(
+      verifyWebhook(request, WEBHOOK_KEY, { maxBody: 1 } as never),
+    ).rejects.toBeInstanceOf(InvalidArgumentError);
+  });
+
   it('points an Express request at express.raw instead of crashing', async () => {
     const expressRequest = { headers: { 'x-alsoasked-signature': 'x' }, body: { parsed: true } };
     await expect(verifyWebhook(expressRequest as unknown as Request, WEBHOOK_KEY)).rejects.toThrow(
