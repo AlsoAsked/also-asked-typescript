@@ -681,7 +681,6 @@ describe('search inputs from JavaScript', () => {
         coordinates: { latitude: 1, longitude: 2, altitude: 3 },
         idempotencyKey: 'key',
         waitTimeout: 5000,
-        extra: 'not an option',
       } as never)
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SearchOutcomeUnknownError);

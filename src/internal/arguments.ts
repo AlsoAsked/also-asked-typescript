@@ -6,6 +6,29 @@ const IDEMPOTENCY_KEY_PATTERN = /^[\u0021\u0023-\u002B\u002D-\u005B\u005D-\u007E
 const SEARCH_ID_PATTERN = /^[A-Za-z0-9]+$/u;
 
 /**
+ * Refuses an option object with a property the SDK doesn't know, so a typo isn't silently ignored.
+ *
+ * @param options - The options object, or nothing.
+ * @param allowed - The option names the call accepts.
+ * @throws {@link InvalidArgumentError} naming the first unknown option.
+ */
+export function rejectUnknownOptions(
+  options: object | undefined | null,
+  allowed: readonly string[],
+): void {
+  if (typeof options !== 'object' || options === null) {
+    return;
+  }
+  const known = new Set(allowed);
+  const unknown = Object.keys(options).filter((key) => !known.has(key));
+  const [first] = unknown;
+  if (first !== undefined) {
+    const names = unknown.map((key) => `'${key}'`).join(', ');
+    throw invalidArgument(first, `Unknown option ${names}.`);
+  }
+}
+
+/**
  * Returns the argument error for a local check that failed.
  *
  * @param argument - The argument's name.

@@ -8,6 +8,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Changed
 
+- The client refuses to run in a browser, where an API key must never be exposed.
+- Unknown option names passed to the client, a call or `verifyWebhook` now raise an error instead of being ignored.
 - An error from `performSearch` after the search was created is no longer retryable. Its message says to call
   `waitForSearch` instead, so you don't pay for a second search.
 - `close()` now closes the client: later calls raise `ConfigurationError`, and calls already in progress finish.

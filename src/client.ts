@@ -3,6 +3,7 @@ import { RateLimitError } from './errors/api.ts';
 import { ConfigurationError } from './errors/base.ts';
 import {
   rejectNullInputs,
+  rejectUnknownOptions,
   validateCoordinates,
   validateIdempotencyKey,
   validateInteger,
@@ -44,6 +45,18 @@ import type { ClientOptions, SearchOptions } from './options.ts';
 
 /** The seams the next constructed client takes, handed over by {@link withSeams} and nothing else. */
 let pendingSeams: Seams | undefined;
+
+const SEARCH_OPTION_NAMES = [
+  'language',
+  'region',
+  'depth',
+  'fresh',
+  'notifyWebhooks',
+  'coordinates',
+  'idempotencyKey',
+  'waitTimeout',
+  'signal',
+] as const;
 
 /**
  * Runs a function that constructs a client, so that client takes replacement clocks, timers and randomness.
@@ -179,6 +192,7 @@ export class AlsoAskedClient {
    */
   async getAccount(options?: { readonly signal?: AbortSignal | undefined }): Promise<Account> {
     this.#ensureOpen();
+    rejectUnknownOptions(options, ['signal']);
     const outcome = await this.#send({
       method: 'GET',
       path: '/account',
@@ -213,6 +227,7 @@ export class AlsoAskedClient {
     readonly signal?: AbortSignal | undefined;
   }): Promise<SearchPage> {
     this.#ensureOpen();
+    rejectUnknownOptions(options, ['page', 'count', 'signal']);
     validateInteger('page', options?.page);
     validateInteger('count', options?.count);
     const query: string[] = [];
@@ -253,6 +268,7 @@ export class AlsoAskedClient {
     options?: { readonly signal?: AbortSignal | undefined },
   ): Promise<Search> {
     this.#ensureOpen();
+    rejectUnknownOptions(options, ['signal']);
     const outcome = await this.#send({
       method: 'GET',
       path: `/search/${encodeURIComponent(validateSearchId(searchId))}`,
@@ -281,6 +297,7 @@ export class AlsoAskedClient {
     options?: { readonly signal?: AbortSignal | undefined },
   ): Promise<ResponseMeta> {
     this.#ensureOpen();
+    rejectUnknownOptions(options, ['signal']);
     const valid = validateSearchId(searchId);
     const { meta } = await this.#send({
       method: 'DELETE',
@@ -406,6 +423,7 @@ export class AlsoAskedClient {
     },
   ): Promise<Search> {
     this.#ensureOpen();
+    rejectUnknownOptions(options, ['waitTimeout', 'signal']);
     const valid = validateSearchId(searchId);
     validateSignal(options?.signal);
     const waitTimeout = validateWaitTimeout(options?.waitTimeout);
@@ -440,6 +458,7 @@ export class AlsoAskedClient {
     readonly signal?: AbortSignal | undefined;
   }): AsyncIterableIterator<SearchSummary> {
     this.#ensureOpen();
+    rejectUnknownOptions(options, ['page', 'count', 'signal']);
     const page = options?.page;
     const count = options?.count;
     validateInteger('page', page);
@@ -519,6 +538,7 @@ export class AlsoAskedClient {
   ): Promise<Search> {
     this.#ensureOpen();
     const waiting = mode === 'perform';
+    rejectUnknownOptions(options, SEARCH_OPTION_NAMES);
     rejectNullInputs(options);
     const values = validateTerms(terms);
     validateInteger('depth', options.depth);

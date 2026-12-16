@@ -2,6 +2,7 @@ import { Environment } from '../enums.ts';
 import { ConfigurationError } from '../errors/base.ts';
 import type { ClientOptions } from '../options.ts';
 import { LIVE_BASE_URL, MAX_RETRIES, MAX_RETRY_WAIT, SANDBOX_BASE_URL } from './defaults.ts';
+import { isRecord } from './guards.ts';
 import { makeError } from './make-error.ts';
 import { userAgent } from './user-agent.ts';
 
@@ -16,6 +17,15 @@ const CONTROL_PATTERN = /\p{Cc}/u;
 const SPACE_OR_CONTROL_PATTERN = /[\s\p{Cc}]/u;
 // `fetch` sends only these in a header: visible ASCII for a key, and ASCII with spaces for a User-Agent suffix.
 const NON_ASCII_PATTERN = /[^\x20-\x7E]/u;
+const CLIENT_OPTIONS = [
+  'environment',
+  'baseUrl',
+  'requestTimeout',
+  'maxRetries',
+  'maxRetryWait',
+  'httpClient',
+  'userAgentSuffix',
+] as const;
 
 /** The validated, immutable configuration of a client. */
 export interface ClientConfig {
@@ -31,6 +41,24 @@ export interface ClientConfig {
 
 function configurationError(message: string): ConfigurationError {
   return makeError(ConfigurationError, message);
+}
+
+/** Whether the code is running in a browser, where an API key must never live. */
+function isBrowser(): boolean {
+  const globals: Readonly<Record<string, unknown>> = globalThis;
+  const windowLike = globals['window'];
+  return isRecord(windowLike) && 'document' in windowLike;
+}
+
+/** Refuses an option name the client doesn't recognise, so a typo isn't silently ignored. */
+function rejectUnknownClientOptions(options: ClientOptions): void {
+  const known: ReadonlySet<string> = new Set(CLIENT_OPTIONS);
+  const unknown = Object.keys(options).filter((key) => !known.has(key));
+  const [first] = unknown;
+  if (first !== undefined) {
+    const names = unknown.map((key) => `'${key}'`).join(', ');
+    throw configurationError(`Unknown client option ${names}.`);
+  }
 }
 
 /**
@@ -279,6 +307,12 @@ function resolveEnvironment(apiKey: string, options: ClientOptions): Environment
  * @throws {@link ConfigurationError} for a bad key, option or environment.
  */
 export function makeConfig(apiKey: string, options: ClientOptions): ClientConfig {
+  if (isBrowser()) {
+    throw configurationError(
+      'This SDK is server-side only and does not run in a browser: an API key must never reach the browser.',
+    );
+  }
+  rejectUnknownClientOptions(options);
   validateApiKey(apiKey);
   const requestTimeout = validateMilliseconds(
     'requestTimeout',

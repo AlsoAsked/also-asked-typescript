@@ -190,6 +190,44 @@ describe('configuration', () => {
     }
   });
 
+  it('refuses unknown client option names', () => {
+    for (const options of [{ maxRetry: 1 }, { fetch }] as never[]) {
+      expect(() => new AlsoAskedClient('aa-sandbox-unit0000', options)).toThrow(ConfigurationError);
+    }
+    expect(() => new AlsoAskedClient('aa-sandbox-unit0000', { maxRetry: 1 } as never)).toThrow(
+      'maxRetry',
+    );
+  });
+
+  it('refuses unknown option names on calls', async () => {
+    const client = new AlsoAskedClient('aa-sandbox-unit0000');
+    await expect(client.getAccount({ bogus: true } as never)).rejects.toThrow(InvalidArgumentError);
+    await expect(client.listSearches({ limit: 1 } as never)).rejects.toThrow(InvalidArgumentError);
+    await expect(client.performSearch('a', { maxRetry: 1 } as never)).rejects.toThrow(
+      InvalidArgumentError,
+    );
+    await expect(client.waitForSearch('abc', { timeout: 1 } as never)).rejects.toThrow(
+      InvalidArgumentError,
+    );
+    expect(() => client.iterateSearches({ limit: 1 } as never)).toThrow(InvalidArgumentError);
+  });
+
+  it('refuses to run in a browser', () => {
+    vi.stubGlobal('window', { document: {} });
+    try {
+      expect(() => new AlsoAskedClient('aa-sandbox-unit0000')).toThrow(ConfigurationError);
+      expect(() => new AlsoAskedClient('aa-sandbox-unit0000')).toThrow('browser');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    vi.stubGlobal('window', {});
+    try {
+      expect(() => new AlsoAskedClient('aa-sandbox-unit0000')).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('refuses a negative, NaN or infinite retry option or duration', () => {
     const cases: readonly [Record<string, unknown>, string][] = [
       [{ maxRetries: -1 }, 'maxRetries'],

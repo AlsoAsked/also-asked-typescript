@@ -4,7 +4,7 @@ import {
   WebhookMalformedBodyError,
   WebhookVerificationError,
 } from './errors/webhook.ts';
-import { invalidArgument } from './internal/arguments.ts';
+import { invalidArgument, rejectUnknownOptions } from './internal/arguments.ts';
 import { concatBytes } from './internal/bytes.ts';
 import { WEBHOOK_MAX_BODY_BYTES, WEBHOOK_TOLERANCE_SECONDS } from './internal/defaults.ts';
 import { makeError } from './internal/make-error.ts';
@@ -394,6 +394,9 @@ export async function verifyWebhookAt(
   const candidate: unknown = first;
   if (isRequest(candidate)) {
     validateSigningKey(headersOrKey);
+    if (typeof keyOrOptions === 'object' && keyOrOptions !== null) {
+      rejectUnknownOptions(keyOrOptions, ['maxBodyBytes']);
+    }
     const cap = validateMaxBodyBytes(
       typeof keyOrOptions === 'object' && keyOrOptions !== null && 'maxBodyBytes' in keyOrOptions
         ? keyOrOptions.maxBodyBytes
