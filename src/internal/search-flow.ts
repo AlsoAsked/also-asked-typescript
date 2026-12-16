@@ -138,6 +138,7 @@ export function startedSearch(
       meta,
       whileWaiting: false,
       retryAfter,
+      secret: errors.secret,
     });
   }
   state.started(search, meta, retryAfter);
@@ -167,6 +168,7 @@ export function polledSearch(
       meta: completedMeta,
       whileWaiting: true,
       retryAfter,
+      secret: errors.secret,
     });
   }
   if (!updated.isComplete) {
@@ -176,12 +178,13 @@ export function polledSearch(
 }
 
 /** Builds the error of a wait that outlived its bound. */
-export function waitTimedOut(state: SearchState, searchId: string): Error {
+export function waitTimedOut(state: SearchState, searchId: string, secret = ''): Error {
   return waitTimeoutError(searchId, {
     key: state.idempotencyKey,
     lastSearch: state.lastSearch,
     identity: state.lastIdentity,
     meta: state.lastMeta,
     retryAfter: state.lastRetryAfter,
+    secret,
   });
 }

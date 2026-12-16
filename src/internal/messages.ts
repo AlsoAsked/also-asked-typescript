@@ -3,6 +3,7 @@ import {
   IDEMPOTENCY_KEY_CLAIM_TIMEOUT,
   IDEMPOTENCY_KEY_RETENTION,
 } from './defaults.ts';
+import { redactSecret } from './redact.ts';
 
 const MILLISECONDS_PER_MINUTE = 60_000;
 const MILLISECONDS_PER_HOUR = 3_600_000;
@@ -43,13 +44,14 @@ function performWithKey(key: string): string {
  * Returns the first characters of a body, decoded as UTF-8 with replacement.
  *
  * @param body - The raw body.
+ * @param secret - The client's API key to replace in the decoded text.
  * @returns At most the excerpt limit's code points.
  */
-export function bodyExcerpt(body: Uint8Array): string {
+export function bodyExcerpt(body: Uint8Array, secret = ''): string {
   // `ignoreBOM` keeps a leading byte order mark as a code point: the excerpt is the body decoded, and a BOM is
   // never stripped (CONTRACT.md, "Errors").
   const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(body);
-  return Array.from(text).slice(0, BODY_EXCERPT_LIMIT).join('');
+  return Array.from(redactSecret(text, secret)).slice(0, BODY_EXCERPT_LIMIT).join('');
 }
 
 /**

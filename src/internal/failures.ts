@@ -28,6 +28,7 @@ import {
   type RequestIdentity,
   waitTimeoutMessage,
 } from './messages.ts';
+import { redactIdentity, redactMeta, redactSecret } from './redact.ts';
 
 /**
  * The metadata fields every error carries. The request ID is the response's, or else the last one the call saw, so a
@@ -60,8 +61,13 @@ export function outcomeUnknownError(
     readonly retryAfter: number | null;
     readonly conflict: boolean;
     readonly cause: unknown;
+    readonly secret?: string | undefined;
   },
 ): SearchOutcomeUnknownError {
+  const secret = input.secret ?? '';
+  const identity = redactIdentity(input.identity, secret);
+  const meta = input.meta === null ? null : redactMeta(input.meta, secret);
+  const searchId = state.searchId === null ? undefined : redactSecret(state.searchId, secret);
   return makeError(
     SearchOutcomeUnknownError,
     outcomeUnknownMessage({
@@ -69,7 +75,7 @@ export function outcomeUnknownError(
       firstSentAt: state.firstSentAt,
       conflict: input.conflict,
       attempts: input.attempts,
-      identity: input.identity,
+      identity,
     }),
     {
       idempotencyKey: key,
@@ -77,13 +83,14 @@ export function outcomeUnknownError(
       firstSentAt: new Date(state.firstSentAt),
       retryBefore: new Date(state.firstSentAt + IDEMPOTENCY_KEY_RETENTION),
       attempts: input.attempts,
-      requestIds: input.identity.requestIds,
-      rayIds: input.identity.rayIds,
-      ...metaFields(input.meta, input.identity.requestIds),
+      requestIds: identity.requestIds,
+      rayIds: identity.rayIds,
+      ...metaFields(meta, identity.requestIds),
       retryAfter: input.retryAfter ?? undefined,
-      searchId: state.searchId ?? undefined,
+      searchId,
     },
     input.cause,
+    secret,
   );
 }
 
@@ -96,15 +103,26 @@ export function waitTimeoutError(
     readonly identity: RequestIdentity | null;
     readonly meta: ResponseMeta | null;
     readonly retryAfter: number | null;
+    readonly secret?: string | undefined;
   },
 ): SearchWaitTimeoutError {
-  return makeError(SearchWaitTimeoutError, waitTimeoutMessage(searchId, input.identity), {
-    searchId,
-    lastSearch: input.lastSearch ?? undefined,
-    idempotencyKey: input.key ?? undefined,
-    ...metaFields(input.meta, input.identity?.requestIds),
-    retryAfter: input.retryAfter ?? undefined,
-  });
+  const secret = input.secret ?? '';
+  const shownSearchId = redactSecret(searchId, secret);
+  const identity = input.identity === null ? null : redactIdentity(input.identity, secret);
+  const meta = input.meta === null ? null : redactMeta(input.meta, secret);
+  return makeError(
+    SearchWaitTimeoutError,
+    waitTimeoutMessage(shownSearchId, identity),
+    {
+      searchId: shownSearchId,
+      lastSearch: input.lastSearch ?? undefined,
+      idempotencyKey: input.key ?? undefined,
+      ...metaFields(meta, identity?.requestIds),
+      retryAfter: input.retryAfter ?? undefined,
+    },
+    undefined,
+    secret,
+  );
 }
 
 /** Builds the error for a search that is deleted. */
@@ -116,17 +134,24 @@ export function deletedError(
     readonly meta: ResponseMeta;
     readonly whileWaiting: boolean;
     readonly retryAfter: number | null;
+    readonly secret?: string | undefined;
   },
 ): SearchDeletedError {
+  const secret = input.secret ?? '';
+  const shownSearchId = redactSecret(searchId, secret);
+  const identity = redactIdentity(input.identity, secret);
+  const meta = redactMeta(input.meta, secret);
   return makeError(
     SearchDeletedError,
-    deletedMessage(searchId, input.identity, input.whileWaiting),
+    deletedMessage(shownSearchId, identity, input.whileWaiting),
     {
-      searchId,
+      searchId: shownSearchId,
       idempotencyKey: input.key ?? undefined,
-      ...metaFields(input.meta, input.identity.requestIds),
+      ...metaFields(meta, identity.requestIds),
       retryAfter: input.retryAfter ?? undefined,
     },
+    undefined,
+    secret,
   );
 }
 
@@ -146,26 +171,40 @@ export function unexpectedResponseError(
     readonly searchId?: string | null;
     readonly retryable?: boolean | undefined;
     readonly cause?: unknown;
+    readonly secret?: string | undefined;
   },
 ): UnexpectedResponseError {
+  const secret = input.secret ?? '';
+  const identity = redactIdentity(input.identity, secret);
+  const meta = redactMeta(input.meta, secret);
+  const contentType = input.contentType === null ? null : redactSecret(input.contentType, secret);
+  const location =
+    input.location === null || input.location === undefined
+      ? undefined
+      : redactSecret(input.location, secret);
+  const searchId =
+    input.searchId === null || input.searchId === undefined
+      ? undefined
+      : redactSecret(input.searchId, secret);
   return makeError(
     UnexpectedResponseError,
     message,
     {
       statusCode: input.status,
-      requestIds: input.identity.requestIds,
-      rayIds: input.identity.rayIds,
+      requestIds: identity.requestIds,
+      rayIds: identity.rayIds,
       attempts: input.attempts,
       idempotencyKey: input.key ?? undefined,
-      contentType: input.contentType ?? undefined,
-      bodyExcerpt: input.excerpt,
-      location: input.location ?? undefined,
-      ...metaFields(input.meta, input.identity.requestIds),
+      contentType: contentType ?? undefined,
+      bodyExcerpt: redactSecret(input.excerpt, secret),
+      location,
+      ...metaFields(meta, identity.requestIds),
       retryAfter: input.retryAfter ?? undefined,
-      searchId: input.searchId ?? undefined,
+      searchId,
       retryable: input.retryable,
     },
     input.cause,
+    secret,
   );
 }
 

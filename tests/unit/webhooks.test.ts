@@ -1,4 +1,5 @@
 import { request as httpRequest } from 'node:http';
+import { inspect } from 'node:util';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
@@ -18,7 +19,31 @@ describe('webhook verification', () => {
     const body = sampleWebhookBody();
     const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
     const event = await verifyWebhookAt(() => NOW, body, headers, WEBHOOK_KEY);
-    expect(event.search.isComplete).toBe(true);
+    expect(event).toMatchObject({
+      eventId: 'k3N8y7xBDvJMlXgy19pzKr14jGZamoQg',
+      format: 'v1.1',
+      type: 'search_succeeded',
+      environment: 'live',
+      search: {
+        id: 'k3N8y7xBDvJMlXgY6JpzKr14jGZamoQg',
+        status: 'success',
+        depth: 3,
+        isComplete: true,
+        queries: [
+          {
+            term: 'When to plant out broad beans?',
+            status: 'success',
+            isSuccess: true,
+          },
+        ],
+      },
+    });
+    expect(event.search.queries[0]?.results[0]).toMatchObject({
+      question: 'When to plant out broad beans?',
+      position: [1],
+      aiOverview: true,
+      answerHref: 'https://example.com/broad-beans/r1',
+    });
     const tampered = body.slice();
     tampered[10] = (tampered[10] ?? 0) + 1;
     await expect(verifyWebhookAt(() => NOW, tampered, headers, WEBHOOK_KEY)).rejects.toMatchObject({
@@ -53,8 +78,39 @@ describe('webhook verification', () => {
           verifyWebhookAt(() => NOW, other, headers, WEBHOOK_KEY),
         ).rejects.toBeInstanceOf(WebhookVerificationError);
       }),
-      { numRuns: 25 },
+      { numRuns: 25, seed: 20_261_215 },
     );
+  });
+
+  it('keeps the signing key out of every verification error form', async () => {
+    const body = sampleWebhookBody();
+    const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
+    const tampered = body.slice();
+    tampered[10] = (tampered[10] ?? 0) + 1;
+    const malformed = new TextEncoder().encode('{}');
+    const malformedHeaders = await signWebhookForTesting(
+      malformed,
+      WEBHOOK_KEY,
+      new Date(NOW * 1000),
+    );
+    const errors = await Promise.all([
+      verifyWebhookAt(() => NOW, tampered, headers, WEBHOOK_KEY).catch((error: unknown) => error),
+      verifyWebhookAt(() => NOW, body, {}, WEBHOOK_KEY).catch((error: unknown) => error),
+      verifyWebhookAt(() => NOW, body, headers, `${WEBHOOK_KEY} `).catch((error: unknown) => error),
+      verifyWebhookAt(() => NOW, malformed, malformedHeaders, WEBHOOK_KEY).catch(
+        (error: unknown) => error,
+      ),
+    ]);
+    for (const error of errors) {
+      expect(error).toBeInstanceOf(Error);
+      for (const form of [
+        String(error),
+        inspect(error, { depth: 6, showHidden: true }),
+        JSON.stringify(error) ?? '',
+      ]) {
+        expect(form).not.toContain(WEBHOOK_KEY);
+      }
+    }
   });
 
   it('refuses a parsed body with the framework fix in its message', async () => {

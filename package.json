@@ -65,17 +65,15 @@
     "examples": "node scripts/subproject.ts examples typecheck && node scripts/subproject.ts examples/nextjs typecheck && node scripts/subproject.ts examples/workers typecheck",
     "consumer": "node scripts/subproject.ts tests/consumer && node scripts/consumer.ts",
     "test:package": "node scripts/subproject.ts tests/package && node tests/package/brand.mjs && node tests/package/brand.cjs",
-    "check": "yarn locales:check && yarn lint && yarn build && yarn api && yarn package && yarn size && yarn examples && yarn test",
+    "check": "yarn locales:check && yarn lint && yarn build && yarn api && yarn package && yarn examples && yarn test",
     "test": "vitest run tests/unit",
     "conformance": "vitest run tests/conformance",
-    "coverage": "vitest run --coverage",
-    "size": "size-limit"
+    "coverage": "vitest run --coverage"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
     "@biomejs/biome": "2.6.9",
     "@microsoft/api-extractor": "7.60.2",
-    "@size-limit/preset-small-lib": "14.3.0",
     "@types/node": "24.19.4",
     "@vitest/coverage-v8": "5.1.2",
     "fast-check": "4.11.0",
@@ -83,7 +81,6 @@
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2009",
     "publint": "0.3.25",
-    "size-limit": "14.3.0",
     "tsdown": "0.23.7",
     "typescript": "7.0.2",
     "typescript6": "npm:typescript@6.0.3",

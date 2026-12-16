@@ -3,13 +3,20 @@
 // process, `instanceof` of every exported error class and `isAlsoAskedError` give the same answer whichever copy
 // made the error and whichever copy's class is on the right, following the hierarchy in contract/errors.json.
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { existsSync, readFileSync } = require('node:fs');
 const path = require('node:path');
 const process = require('node:process');
 
 const contract = path.join(__dirname, '..', '..', 'conformance', 'contract');
-const errors = JSON.parse(readFileSync(path.join(contract, 'errors.json'), 'utf8'));
-const names = JSON.parse(readFileSync(path.join(contract, 'names.json'), 'utf8'));
+const missing = !(
+  existsSync(path.join(contract, 'errors.json')) && existsSync(path.join(contract, 'names.json'))
+);
+const errors = missing
+  ? { classes: [] }
+  : JSON.parse(readFileSync(path.join(contract, 'errors.json'), 'utf8'));
+const names = missing
+  ? { rows: [] }
+  : JSON.parse(readFileSync(path.join(contract, 'names.json'), 'utf8'));
 const symbolOf = (name) =>
   names.rows.find((row) => row.id === `error.${name}`).cells.typescript.symbol;
 
@@ -92,6 +99,15 @@ function checkCases({ esm, cjs }) {
 }
 
 module.exports = function check(label, copies) {
+  if (missing) {
+    if (process.env.CI) {
+      throw new Error('the conformance submodule is empty; run git submodule update --init');
+    }
+    process.stdout.write(
+      `${label}: skipped the brand check; run git submodule update --init for the conformance suite\n`,
+    );
+    return;
+  }
   const { esm, cjs, esmTesting, cjsTesting } = copies;
   assert.notEqual(esm.RateLimitError, cjs.RateLimitError, 'the two copies must be distinct');
   assert.equal(typeof esmTesting.signWebhookForTesting, 'function');

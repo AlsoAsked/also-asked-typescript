@@ -1,12 +1,48 @@
 /** Loads the conformance corpus: the manifest, expanded scenarios, webhook vectors and byte-exact bodies. */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { env } from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const CONFORMANCE = `${ROOT}conformance`;
 export const LANGUAGE = 'typescript';
 export const DEFAULT_CLOCK_START = 1_796_126_400;
+export const CORPUS_SKIP_MESSAGE = 'run `git submodule update --init` for the conformance suite';
+export const IS_CI = (env['CI'] ?? '') !== '';
+
+/** Whether the conformance submodule's corpus is initialised. */
+export const CORPUS_PRESENT =
+  existsSync(`${CONFORMANCE}/scenarios/manifest.json`) &&
+  existsSync(`${CONFORMANCE}/contract/errors.json`) &&
+  existsSync(`${CONFORMANCE}/contract/names.json`);
+
+const PASS_VALUES = ['in-process', 'socket', 'wire'] as const;
+
+/** A pass name `ALSOASKED_PASSES` may select. */
+export type PassToken = (typeof PASS_VALUES)[number];
+
+/**
+ * Reads the scenario passes from `ALSOASKED_PASSES`: the comma-separated names in {@link PASS_VALUES}, defaulting
+ * to both `in-process` and `socket`. An empty value or an unknown name is refused rather than running nothing.
+ *
+ * @param value - The environment variable's value, or undefined.
+ * @returns The passes to run.
+ */
+export function parsePasses(value: string | undefined): readonly PassToken[] {
+  const text = value ?? 'in-process,socket';
+  if (text === '') {
+    throw new Error('ALSOASKED_PASSES is empty; use one or more of in-process, socket and wire');
+  }
+  const tokens = text.split(',');
+  const unknown = tokens.filter((token) => !(PASS_VALUES as readonly string[]).includes(token));
+  if (unknown.length > 0) {
+    throw new Error(
+      `ALSOASKED_PASSES has unknown pass ${unknown.map((token) => JSON.stringify(token)).join(', ')}; use in-process, socket and wire`,
+    );
+  }
+  return [...new Set(tokens as PassToken[])];
+}
 
 // biome-ignore lint/suspicious/noExplicitAny: scenario files are untyped JSON.
 export type Json = any;
@@ -30,13 +66,15 @@ export function readJson(path: string): Json {
 }
 
 export const manifest: { readonly scenarios: readonly ManifestEntry[]; readonly count: number } =
-  readJson(`${CONFORMANCE}/scenarios/manifest.json`);
+  CORPUS_PRESENT
+    ? readJson(`${CONFORMANCE}/scenarios/manifest.json`)
+    : { scenarios: [], count: 0, vectors: [], conditions: [] };
 
-const errorsData: Json = readJson(`${CONFORMANCE}/contract/errors.json`);
-const namesData: Json = readJson(`${CONFORMANCE}/contract/names.json`);
+const errorsData: Json = CORPUS_PRESENT ? readJson(`${CONFORMANCE}/contract/errors.json`) : {};
+const namesData: Json = CORPUS_PRESENT ? readJson(`${CONFORMANCE}/contract/names.json`) : {};
 
 const symbols = new Map<string, string>();
-for (const row of namesData.rows as readonly Json[]) {
+for (const row of (namesData.rows ?? []) as readonly Json[]) {
   const cell = row.cells?.[LANGUAGE];
   if (cell !== undefined && typeof cell === 'object' && 'symbol' in cell) {
     symbols.set(row.id as string, String(cell.symbol).split('.').pop() ?? '');
@@ -53,7 +91,7 @@ export function fill(text: string, values: Readonly<Record<string, string>>): st
       return given;
     }
     if (name.startsWith('call.')) {
-      const form: unknown = errorsData.callForms[name.slice(5)]?.[LANGUAGE];
+      const form: unknown = errorsData.callForms?.[name.slice(5)]?.[LANGUAGE];
       if (typeof form === 'string') {
         return fill(form, values);
       }
@@ -96,13 +134,14 @@ export function loadVector(name: string): Json {
 /** Every webhook vector of the folder for this language, once per form the runner has (`raw` and `request`). */
 export function webhookVectorCases(): { name: string; vector: Json; form: 'raw' | 'request' }[] {
   const cases: { name: string; vector: Json; form: 'raw' | 'request' }[] = [];
-  const names = (
-    manifest as unknown as { vectors: { name: string; onlyFor?: readonly string[] }[] }
-  ).vectors
+  const names =
+    (manifest as unknown as { vectors: { name: string; onlyFor?: readonly string[] }[] }).vectors ??
+    [];
+  const filtered = names
     .filter((entry) => entry.onlyFor === undefined || entry.onlyFor.includes(LANGUAGE))
     .map((entry) => entry.name)
     .sort();
-  for (const name of names) {
+  for (const name of filtered) {
     const vector = loadVector(name);
     if (vector.onlyFor !== undefined && !(vector.onlyFor as string[]).includes(LANGUAGE)) {
       continue;

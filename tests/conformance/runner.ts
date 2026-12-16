@@ -87,21 +87,65 @@ function seconds(value: Json): number {
   return Number(amount) * 1000;
 }
 
-function resolveArg(value: Json, steps: Readonly<Record<string, Json>>): Json {
+function pickBinding(value: unknown, path: readonly string[]): { found: boolean; value?: unknown } {
+  let current: unknown = value;
+  for (const part of path) {
+    if (current === null || current === undefined || typeof current !== 'object') {
+      return { found: false };
+    }
+    if (!(part in current)) {
+      return { found: false };
+    }
+    current = (current as Record<string, unknown>)[part];
+  }
+  if (current === null || current === undefined) {
+    return { found: false };
+  }
+  return { found: true, value: current };
+}
+
+/** Resolves a step argument binding from an earlier step's value, error or meta. */
+function resolveBinding(
+  ref: string,
+  steps: Readonly<Record<string, Json>>,
+): { found: boolean; value?: unknown } {
+  const [stepId, kind, ...path] = ref.split('.');
+  const outcome = stepId === undefined ? undefined : steps[stepId];
+  if (outcome === undefined || kind === undefined) {
+    return { found: false };
+  }
+  if (kind === 'error') {
+    return outcome instanceof Error ? pickBinding(outcome, path) : { found: false };
+  }
+  if (outcome instanceof Error) {
+    return { found: false };
+  }
+  if (kind === 'value') {
+    return pickBinding(outcome, path);
+  }
+  if (kind === 'meta') {
+    if (outcome === null || (typeof outcome !== 'object' && typeof outcome !== 'function')) {
+      return { found: false };
+    }
+    const record = outcome as Record<string, unknown>;
+    const meta = 'meta' in record ? record['meta'] : outcome;
+    return meta === null || meta === undefined ? { found: false } : pickBinding(meta, path);
+  }
+  return { found: false };
+}
+
+export function resolveArg(value: Json, steps: Readonly<Record<string, Json>>): Json {
   if (Array.isArray(value)) {
     return value.map((item: Json) => resolveArg(item, steps));
   }
   if (typeof value === 'object' && value !== null) {
     if ('$ref' in value) {
-      const [stepId, ...path] = String(value.$ref).split('.');
-      let current: Json = steps[stepId ?? ''];
-      for (const part of path) {
-        if (part === 'error') {
-          continue;
-        }
-        current = current?.[part];
+      const ref = String(value.$ref);
+      const resolved = resolveBinding(ref, steps);
+      if (!resolved.found) {
+        throw new Error(`binding ${ref} names a value no step produced`);
       }
-      return current;
+      return resolved.value;
     }
     if ('$number' in value) {
       return taggedNumber(value);
@@ -583,20 +627,59 @@ function checkMessage(
   return failures;
 }
 
+const META_EXPECTATION_KEYS: ReadonlySet<string> = new Set([
+  'requestId',
+  'rayId',
+  'credits',
+  'rateLimit',
+  'idempotencyKey',
+  'replayed',
+  'present',
+  'absent',
+]);
+
+const META_FIELD_KEYS: ReadonlySet<string> = new Set([
+  'requestId',
+  'rayId',
+  'credits',
+  'rateLimit',
+  'retryAfter',
+  'idempotencyKey',
+]);
+
 /** Checks the response metadata of a step's value against the scenario's `meta` expectation. */
-function checkMeta(stepId: string, actual: unknown, want: Json): string[] {
+export function checkMeta(stepId: string, actual: unknown, want: Json): string[] {
   const rawMeta = (actual as Json)?.meta ?? actual;
   if (rawMeta === null || rawMeta === undefined) {
     return [`${stepId}: meta missing`];
   }
   const failures: string[] = [];
+  const unknown = Object.keys(want as Record<string, Json>).filter(
+    (key) => !META_EXPECTATION_KEYS.has(key),
+  );
+  if (unknown.length > 0) {
+    failures.push(`${stepId}: unknown meta expectation key ${unknown.join(', ')}`);
+  }
+  for (const list of ['present', 'absent'] as const) {
+    for (const name of (want[list] ?? []) as string[]) {
+      if (!META_FIELD_KEYS.has(name)) {
+        failures.push(`${stepId}: meta.${list} names unknown field ${name}`);
+      }
+    }
+  }
   const dump = normaliseMeta(rawMeta);
   for (const name of (want.present ?? []) as string[]) {
+    if (!META_FIELD_KEYS.has(name)) {
+      continue;
+    }
     if (dump[name] === null || dump[name] === undefined) {
       failures.push(`${stepId}: meta.${name} missing`);
     }
   }
   for (const name of (want.absent ?? []) as string[]) {
+    if (!META_FIELD_KEYS.has(name)) {
+      continue;
+    }
     if (name === 'replayed' && dump[name] === false) {
       continue;
     }
@@ -605,7 +688,12 @@ function checkMeta(stepId: string, actual: unknown, want: Json): string[] {
     }
   }
   for (const [name, value] of Object.entries(want as Record<string, Json>)) {
-    if (name !== 'present' && name !== 'absent' && !match(dump[name], value)) {
+    if (
+      name !== 'present' &&
+      name !== 'absent' &&
+      META_EXPECTATION_KEYS.has(name) &&
+      !match(dump[name], value)
+    ) {
       failures.push(`${stepId}: meta.${name} mismatch`);
     }
   }
@@ -645,7 +733,7 @@ const OUTCOME_KEYS: ReadonlySet<string> = new Set([
   'secretsAbsent',
 ]);
 
-function checkOutcome(
+export function checkOutcome(
   stepId: string,
   actual: unknown,
   expected: Json,
@@ -869,6 +957,8 @@ function constructFailures(
 export interface RunOptions {
   readonly pass: 'in-process' | 'socket';
   readonly server?: MockServer | undefined;
+  /** A scenario supplied directly by a harness self-test instead of loaded from the corpus. */
+  readonly scenario?: Json | undefined;
 }
 
 /** What a scenario run needs before its first step: the scenario, its clock, placeholders and seams. */
@@ -891,6 +981,8 @@ interface Setup {
 interface Played {
   readonly steps: Record<string, unknown>;
   readonly cancelControllers: ReadonlyMap<string, AbortController>;
+  /** Step timing and ordering failures found before the steps ran. */
+  readonly failures: readonly string[];
   /** The virtual seconds the steps took. */
   readonly elapsed: number;
   /** The virtual monotonic time (ms) the first step started at. */
@@ -904,7 +996,10 @@ async function openSetup(
   options: RunOptions,
 ): Promise<Setup> {
   const socket = options.pass === 'socket';
-  const scenario = loadScenario(scenarioId, caseName);
+  const scenario =
+    options.scenario === undefined
+      ? loadScenario(scenarioId, caseName)
+      : (structuredClone(options.scenario) as Json);
   const spec: Json = scenario.client ?? {};
   const clockSpec: Json = scenario.clock ?? {};
   const clock = new VirtualClock(
@@ -977,24 +1072,61 @@ async function playSteps(setup: Setup, client: AlsoAskedClient): Promise<Played>
   setup.attempt.fake?.setSteps(steps);
   const cancels = (scenario.steps as Json[]).filter((step) => 'cancel' in step);
   const cancelControllers = new Map<string, AbortController>();
+  const failures: string[] = [];
   const startMono = clock.mono;
   const realStart = performance.now();
   for (const step of scenario.steps as Json[]) {
     if ('cancel' in step) {
       continue;
     }
+    if (step.at !== undefined) {
+      const at = Number(step.at);
+      const atMono = startMono + at * 1000;
+      if (!Number.isFinite(at) || at < 0) {
+        failures.push(`step ${String(step.id)} has an unusable at ${String(step.at)}`);
+        break;
+      }
+      if (atMono < clock.mono - 1e-6) {
+        failures.push(
+          `step ${String(step.id)} at ${String(at)} is before the previous step ended at ${String((clock.mono - startMono) / 1000)} seconds`,
+        );
+        break;
+      }
+      if (atMono > clock.mono) {
+        clock.advance(atMono - clock.mono);
+      }
+    }
+    const stepStart = clock.mono;
     const calls: Json[] = step.parallel ?? [step];
     clock.watchBounds(calls);
     const controllers = new Map<string, AbortController>();
+    let orderingFailed = false;
     for (const cancel of cancels) {
       if (calls.some((call) => call.id === cancel.cancel)) {
+        const cancelAt = Number(cancel.at);
+        const cancelMono = startMono + cancelAt * 1000;
+        if (!Number.isFinite(cancelAt) || cancelAt < 0) {
+          failures.push(`cancel ${String(cancel.id)} has an unusable at ${String(cancel.at)}`);
+          orderingFailed = true;
+          break;
+        }
+        if (cancelMono < stepStart - 1e-6) {
+          failures.push(
+            `cancel ${String(cancel.id)} at ${String(cancel.at)} is before its target ${String(cancel.cancel)} started at ${String((stepStart - startMono) / 1000)} seconds`,
+          );
+          orderingFailed = true;
+          break;
+        }
         const controller = new AbortController();
         controllers.set(String(cancel.cancel), controller);
         cancelControllers.set(String(cancel.cancel), controller);
-        clock.at(Number(cancel.at) * 1000, () => {
+        clock.at(cancelMono, () => {
           controller.abort();
         });
       }
+    }
+    if (orderingFailed) {
+      break;
     }
     const settled = await Promise.all(
       calls.map(async (call) => {
@@ -1021,6 +1153,7 @@ async function playSteps(setup: Setup, client: AlsoAskedClient): Promise<Played>
   return {
     steps,
     cancelControllers,
+    failures,
     elapsed: (clock.mono - startMono) / 1000,
     startMono,
     realSeconds: (performance.now() - realStart) / 1000,
@@ -1084,12 +1217,19 @@ function checkPlayed(setup: Setup, played: Played): string[] {
     );
   }
   const distinct: string[] = expected.distinctIdempotencyKeys ?? [];
-  if (distinct.length > 0 && fake !== undefined) {
-    const keys = fake.exchanges
-      .filter((item) => distinct.includes(item.id as string))
-      .map((item) => item.key as string | undefined);
-    if (new Set(keys).size !== keys.length) {
-      failures.push(`Idempotency-Key values of ${distinct.join(', ')} must all differ`);
+  if (distinct.length > 0) {
+    if (fake !== undefined) {
+      const keys = fake.exchanges
+        .filter((item) => distinct.includes(item.id as string))
+        .map((item) => item.key as string | undefined);
+      if (new Set(keys).size !== keys.length) {
+        failures.push(`Idempotency-Key values of ${distinct.join(', ')} must all differ`);
+      }
+    } else if (setup.sessionId === undefined) {
+      // The socket pass delegates this check to the mock server's verdict; without either observer it can't run.
+      failures.push(
+        `distinctIdempotencyKeys ${distinct.join(', ')} cannot be checked without the in-process log or the mock server`,
+      );
     }
   }
   const distinctSteps: string[] = expected.distinctSteps ?? [];
@@ -1205,6 +1345,7 @@ export async function runScenario(
   const failures = [
     ...constructProblems,
     ...setup.keySeam.failures(),
+    ...played.failures,
     ...checkPlayed(setup, played),
     ...(fake === undefined ? [] : checkFake(fake)),
     ...(setup.sessionId !== undefined && options.server !== undefined

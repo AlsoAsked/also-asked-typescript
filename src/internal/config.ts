@@ -158,8 +158,8 @@ function validateBaseUrl(baseUrl: unknown): string {
       'The base URL has leading or trailing whitespace, which the SDK never trims.',
     );
   }
-  if (CONTROL_PATTERN.test(baseUrl)) {
-    throw configurationError('The base URL must not contain control characters.');
+  if (SPACE_OR_CONTROL_PATTERN.test(baseUrl)) {
+    throw configurationError('The base URL must not contain whitespace or control characters.');
   }
   const candidate = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
   let parsed: URL;

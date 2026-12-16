@@ -8,98 +8,106 @@ function reply(headers: [string, string][]): Reply {
 }
 
 describe('retry policy', () => {
-  it('keeps the backoff between half and the whole of its cap', () => {
+  it('keeps the backoff between half and the whole of its per-retry cap', () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 30 }),
         fc.double({ min: 0, max: 1, noNaN: true, maxExcluded: true }),
         (retry, draw) => {
+          const cap = Math.min(8000, 1000 * 2 ** (retry - 1));
           const delay = backoff(retry, draw);
-          expect(delay).toBeGreaterThanOrEqual(500);
-          expect(delay).toBeLessThanOrEqual(8000);
+          expect(delay).toBeGreaterThanOrEqual(cap * 0.5);
+          expect(delay).toBeLessThanOrEqual(cap);
         },
       ),
+      { seed: 20_261_215, numRuns: 200 },
     );
-  });
-
-  it('never retries a 525, 526, 6xx or 4xx other than 429 and 409', () => {
-    for (const status of [400, 401, 402, 403, 404, 422, 525, 526, 600, 699]) {
-      const action = classify(
-        {
-          status,
-          typedStatus: null,
-          isPost: true,
-          poll: false,
-          retryAfter: null,
-          retryNumber: 1,
-          conflictAttempt: 1,
-          maxRetryWait: 60_000,
-        },
-        () => 0,
-      );
-      expect(action.kind).toBe('raise');
+    for (const [retry, cap] of [
+      [1, 1000],
+      [2, 2000],
+      [3, 4000],
+      [4, 8000],
+      [30, 8000],
+    ] as const) {
+      expect(backoff(retry, 0)).toBe(cap * 0.5);
+      expect(backoff(retry, 0.5)).toBe(cap * 0.75);
+      expect(backoff(retry, 0.999_999)).toBeGreaterThan(cap * 0.999);
+      expect(backoff(retry, 0.999_999)).toBeLessThanOrEqual(cap);
     }
   });
 
-  it('retries 5xx only from 500 through 599', () => {
-    const action = (status: number) =>
+  it('classifies each status by kind and ambiguity', () => {
+    const classifyStatus = (
+      status: number,
+      overrides: Partial<{
+        typedStatus: string | null;
+        isPost: boolean;
+        poll: boolean;
+        retryAfter: number | null;
+        retryNumber: number;
+        conflictAttempt: number;
+        maxRetryWait: number;
+      }> = {},
+    ) =>
       classify(
         {
           status,
           typedStatus: null,
-          isPost: false,
-          poll: false,
-          retryAfter: null,
-          retryNumber: 1,
-          conflictAttempt: 1,
-          maxRetryWait: 60_000,
-        },
-        () => 0,
-      ).kind;
-    expect(action(599)).toBe('retry');
-    expect(action(600)).toBe('raise');
-  });
-
-  it('waits out a 409 only when its status is idempotency_key_in_progress', () => {
-    const classifyConflict = (typedStatus: string | null) =>
-      classify(
-        {
-          status: 409,
-          typedStatus,
           isPost: true,
           poll: false,
           retryAfter: null,
           retryNumber: 1,
           conflictAttempt: 1,
           maxRetryWait: 60_000,
+          ...overrides,
         },
         () => 0,
       );
-    expect(classifyConflict('idempotency_key_in_progress')).toMatchObject({
-      kind: 'retry',
-      ambiguous: true,
-      conflict: true,
-    });
-    // An HTML body or JSON without a status has no type; another status is not the conflict either.
-    expect(classifyConflict(null)).toEqual({ kind: 'raise' });
-    expect(classifyConflict('conflict')).toEqual({ kind: 'raise' });
-  });
-
-  it('treats a typed internal_server 500 on a POST as not ambiguous', () => {
-    const action = classify(
-      {
-        status: 500,
-        typedStatus: 'internal_server',
-        isPost: true,
-        poll: false,
-        retryAfter: null,
-        retryNumber: 1,
-        conflictAttempt: 1,
-        maxRetryWait: 60_000,
-      },
-      () => 0,
-    );
-    expect(action).toMatchObject({ kind: 'retry', ambiguous: false });
+    const cases: readonly [number, Parameters<typeof classifyStatus>[1], unknown][] = [
+      [204, {}, { kind: 'done' }],
+      [299, {}, { kind: 'done' }],
+      [301, {}, { kind: 'raise' }],
+      [399, {}, { kind: 'raise' }],
+      [400, {}, { kind: 'raise' }],
+      [401, {}, { kind: 'raise' }],
+      [402, {}, { kind: 'raise' }],
+      [403, {}, { kind: 'raise' }],
+      [404, {}, { kind: 'raise' }],
+      [422, {}, { kind: 'raise' }],
+      [499, {}, { kind: 'raise' }],
+      [
+        409,
+        { typedStatus: 'idempotency_key_in_progress' },
+        { kind: 'retry', ambiguous: true, conflict: true, rateLimited: false },
+      ],
+      [409, { typedStatus: 'idempotency_key_in_progress', isPost: false }, { kind: 'raise' }],
+      [409, { typedStatus: null }, { kind: 'raise' }],
+      [409, { typedStatus: 'conflict' }, { kind: 'raise' }],
+      [429, {}, { kind: 'retry', ambiguous: false, conflict: false, rateLimited: true }],
+      [429, { poll: true, retryAfter: null }, { kind: 'retry', rateLimited: true }],
+      [
+        429,
+        { poll: true, retryAfter: 120_000, maxRetryWait: 60_000 },
+        { kind: 'retry', rateLimited: true },
+      ],
+      [429, { retryAfter: 60_001, maxRetryWait: 60_000 }, { kind: 'raise' }],
+      [500, {}, { kind: 'retry', ambiguous: true }],
+      [500, { typedStatus: 'internal_server' }, { kind: 'retry', ambiguous: false }],
+      [500, { isPost: false }, { kind: 'retry', ambiguous: false }],
+      [524, {}, { kind: 'retry', ambiguous: true }],
+      [525, {}, { kind: 'raise' }],
+      [526, {}, { kind: 'raise' }],
+      [598, {}, { kind: 'retry' }],
+      [599, {}, { kind: 'retry' }],
+      [600, {}, { kind: 'raise' }],
+      [699, {}, { kind: 'raise' }],
+    ];
+    for (const [status, overrides, expected] of cases) {
+      expect(
+        classifyStatus(status, overrides),
+        `${status} ${JSON.stringify(overrides)}`,
+      ).toMatchObject(expected as Record<string, unknown>);
+    }
   });
 
   it('cuts a sleep at the earliest bound', () => {
@@ -117,6 +125,7 @@ describe('Retry-After', () => {
       fc.property(fc.integer({ min: 0, max: 100_000 }), (seconds) => {
         expect(parseRetryAfter(reply([['Retry-After', String(seconds)]]), 0)).toBe(seconds * 1000);
       }),
+      { seed: 20_261_215, numRuns: 200 },
     );
   });
 
@@ -128,6 +137,11 @@ describe('Retry-After', () => {
       'soon',
       '2026-12-01T12:00:00Z',
       'Tuesday, 01-Dec-26 12:00:01 GMT',
+      '5.0',
+      '1_000',
+      ' 5',
+      '5 ',
+      '',
     ]) {
       expect(parseRetryAfter(reply([['Retry-After', value]]), 0)).toBeNull();
     }
@@ -193,5 +207,30 @@ describe('Retry-After', () => {
       0,
     );
     expect(parseRetryAfter(reply, 0)).toBeNull();
+  });
+
+  it('clamps an HTTP date earlier than the response Date to zero', () => {
+    const headers: [string, string][] = [
+      ['Date', 'Tue, 01 Dec 2026 12:00:07 GMT'],
+      ['Retry-After', 'Tue, 01 Dec 2026 12:00:00 GMT'],
+    ];
+    expect(parseRetryAfter(reply(headers), 0)).toBe(0);
+  });
+
+  it('reads a leap-day HTTP date and rejects a non-existent one', () => {
+    const leap: [string, string][] = [
+      ['Date', 'Tue, 29 Feb 2028 12:00:00 GMT'],
+      ['Retry-After', 'Tue, 29 Feb 2028 12:00:07 GMT'],
+    ];
+    expect(parseRetryAfter(reply(leap), 0)).toBe(7000);
+    for (const value of [
+      'Wed, 29 Feb 2028 12:00:00 GMT',
+      'Tue, 29 Feb 2026 12:00:00 GMT',
+      'tue, 01 Dec 2026 12:00:07 GMT',
+      'Tue, 01 dec 2026 12:00:07 GMT',
+      'Tue, 01 Dec 2026 24:00:00 GMT',
+    ]) {
+      expect(parseRetryAfter(reply([['Retry-After', value]]), 0)).toBeNull();
+    }
   });
 });

@@ -1,4 +1,5 @@
 import { type AlsoAskedError, isAlsoAskedError } from '../errors/base.ts';
+import { redactSecret } from './redact.ts';
 
 /** The constructor shape every SDK error class shares. */
 export type ErrorClass<E extends AlsoAskedError> = new (
@@ -18,7 +19,7 @@ export type ErrorFields<E extends AlsoAskedError> = {
  * Copies a transport failure down to its name, message, `code` and own cause, so the error an injected `fetch`
  * threw can't carry the request (and with it the API key) into `util.inspect` of the error that wraps it.
  */
-function scrubbed(error: unknown, depth = 0): unknown {
+function scrubbed(error: unknown, depth = 0, secret = ''): unknown {
   // The SDK's own errors hold no request, and a wrapped one (the last response's error) is the contract's cause.
   if (isAlsoAskedError(error)) {
     return error;
@@ -26,22 +27,26 @@ function scrubbed(error: unknown, depth = 0): unknown {
   if (!(error instanceof Error)) {
     return error === undefined || error === null
       ? error
-      : new Error(typeof error === 'string' ? error : 'a non-error was thrown');
+      : new Error(
+          typeof error === 'string' ? redactSecret(error, secret) : 'a non-error was thrown',
+        );
   }
   const options = {
-    ...(depth < 4 && error.cause !== undefined ? { cause: scrubbed(error.cause, depth + 1) } : {}),
+    ...(depth < 4 && error.cause !== undefined
+      ? { cause: scrubbed(error.cause, depth + 1, secret) }
+      : {}),
   };
   const copy =
     error instanceof TypeError
-      ? new TypeError(error.message, options)
-      : new Error(error.message, options);
+      ? new TypeError(redactSecret(error.message, secret), options)
+      : new Error(redactSecret(error.message, secret), options);
   copy.name = error.name;
   if (error.stack !== undefined) {
-    copy.stack = error.stack;
+    copy.stack = redactSecret(error.stack, secret);
   }
   const code: unknown = Reflect.get(error, 'code');
   if (typeof code === 'string') {
-    Object.defineProperty(copy, 'code', { value: code, enumerable: true });
+    Object.defineProperty(copy, 'code', { value: redactSecret(code, secret), enumerable: true });
   }
   return copy;
 }
@@ -84,10 +89,11 @@ export function makeError<E extends AlsoAskedError>(
   message: string,
   fields: ErrorFields<E> = {},
   cause?: unknown,
+  secret = '',
 ): E {
   const error =
     cause === undefined
       ? new errorClass(message)
-      : new errorClass(message, { cause: scrubbed(cause) });
+      : new errorClass(message, { cause: scrubbed(cause, 0, secret) });
   return setFields(error, fields);
 }

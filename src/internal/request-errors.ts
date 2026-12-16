@@ -11,7 +11,7 @@ import {
   APITimeoutError,
   type UnexpectedResponseError,
 } from '../errors/transport.ts';
-import type { ResponseMeta } from '../models.ts';
+import type { FieldError, ResponseMeta } from '../models.ts';
 import type { Exchange, PendingPost } from './call.ts';
 import { decodeFieldErrors } from './decode.ts';
 import {
@@ -33,6 +33,7 @@ import {
   searchKnownSuffix,
 } from './messages.ts';
 import { isRetryableServerStatus } from './policy.ts';
+import { redactIdentity, redactMeta, redactSecret } from './redact.ts';
 import { parseRetryAfter, type Reply, responseMeta } from './reply.ts';
 import type { FailedSent } from './transport.ts';
 
@@ -81,36 +82,40 @@ function untypedMessage(
   reply: Reply,
   body: Readonly<Record<string, unknown>> | null,
   retryAfter: number | null,
+  redact: (text: string) => string,
 ): string {
   const { status } = reply;
   const text = String(status);
   const contentType = contentTypeOf(reply);
   if (body !== null) {
     if (typeof body['status'] === 'number') {
+      const rawCode = body['error_code'];
       const code =
-        typeof body['error_code'] === 'number' || typeof body['error_code'] === 'string'
-          ? String(body['error_code'])
+        typeof rawCode === 'number' || typeof rawCode === 'string'
+          ? redact(String(rawCode))
           : 'unknown';
-      const ray = reply.observedRayId() ?? 'unknown';
+      const observedRay = reply.observedRayId();
+      const ray = observedRay === null ? 'unknown' : redact(observedRay);
       if (status === 429 && retryAfter !== null) {
         return `Cloudflare returned error ${code} (${text}). Ray ID ${ray}. Retry after ${seconds(retryAfter)} seconds.`;
       }
       return `Cloudflare returned error ${code} (${text}). Ray ID ${ray}.`;
     }
     if (typeof body['message'] === 'string') {
-      return body['message'];
+      return redact(body['message']);
     }
   }
   if (status === 404 || status === 405) {
     return `The AlsoAsked API didn't send this ${text} response. Check the base URL and the HTTP method.`;
   }
   if (status === 403) {
-    return `The request was blocked before it reached the AlsoAsked API (${text}, ${contentType ?? 'no content type'}).`;
+    const shownContentType = contentType === null ? null : redact(contentType);
+    return `The request was blocked before it reached the AlsoAsked API (${text}, ${shownContentType ?? 'no content type'}).`;
   }
   if (contentType === null) {
     return `The AlsoAsked API returned ${text} with an empty body.`;
   }
-  return `The AlsoAsked API returned ${text} with a ${contentType} body.`;
+  return `The AlsoAsked API returned ${text} with a ${redact(contentType)} body.`;
 }
 
 function statesWait(
@@ -184,6 +189,36 @@ function classifyResponse(
  * field assembly of the search errors in `failures.ts` and the construction itself in `make-error.ts`.
  */
 export class RequestErrors {
+  readonly #secret: string;
+
+  constructor(secret = '') {
+    this.#secret = secret;
+  }
+
+  /** The client's API key, for scrubbing server text in errors built outside this class. */
+  get secret(): string {
+    return this.#secret;
+  }
+
+  #scrub(text: string): string {
+    return redactSecret(text, this.#secret);
+  }
+
+  #scrubIdentity(identity: RequestIdentity): RequestIdentity {
+    return redactIdentity(identity, this.#secret);
+  }
+
+  #scrubMeta(meta: ResponseMeta | null): ResponseMeta | null {
+    return meta === null ? null : redactMeta(meta, this.#secret);
+  }
+
+  #scrubFieldErrors(wire: unknown): readonly FieldError[] {
+    return decodeFieldErrors(wire).map(({ field, message }) => ({
+      field: field === null ? null : this.#scrub(field),
+      message: this.#scrub(message),
+    }));
+  }
+
   /** Returns the parsed Retry-After, in milliseconds. */
   retryAfter(reply: Reply): number | null {
     return parseRetryAfter(reply, reply.arrivedAt);
@@ -241,40 +276,58 @@ export class RequestErrors {
     exchange: Exchange,
   ): { readonly error: Error; readonly identity: RequestIdentity } {
     const { spec } = exchange;
-    const identity = exchange.identity();
+    const identity = this.#scrubIdentity(exchange.identity());
     if (reply.isRedirect) {
       return { error: this.unexpected(reply, exchange, { identity }), identity };
     }
     const { type: bodyType, object: body } = reply.typed;
     const retryAfter = this.retryAfter(reply);
-    const meta = metaOf(reply, spec.idempotencyKey);
+    const meta = redactMeta(metaOf(reply, spec.idempotencyKey), this.#secret);
     const classified = classifyResponse(reply, bodyType, body);
     const performedId = exchange.performedSearchId;
+    const shownPerformedId = performedId === null ? null : this.#scrub(performedId);
+    const bodyMessage =
+      classified.typedMessage === null
+        ? untypedMessage(reply, body, retryAfter, (text) => this.#scrub(text))
+        : this.#scrub(classified.typedMessage);
     const message =
-      (classified.typedMessage ?? untypedMessage(reply, body, retryAfter)) +
+      bodyMessage +
       trailingHint(classified.errorClass, classified.typedMessage, reply, body, retryAfter) +
       // A typed `not_found` means the search is gone, so advice to wait for it would only 404 again.
-      searchKnownSuffix(classified.errorClass === NotFoundError ? null : performedId) +
+      searchKnownSuffix(classified.errorClass === NotFoundError ? null : shownPerformedId) +
       requestSuffix(identity);
     exchange.searchState?.rememberResponse(meta, identity);
-    const error = makeError(classified.errorClass, message, {
-      statusCode: reply.status,
-      type: bodyType,
-      requestIds: identity.requestIds,
-      rayIds: identity.rayIds,
-      attempts: exchange.attemptNumber,
-      idempotencyKey: spec.idempotencyKey ?? undefined,
-      contentType: bodyType === null ? (contentTypeOf(reply) ?? undefined) : undefined,
-      bodyExcerpt: bodyType === null ? bodyExcerpt(reply.body) : undefined,
-      retryable: classified.retryable && performedId === null,
-      retryAfter: retryAfter ?? undefined,
-      ...metaFields(meta, identity.requestIds),
-      searchId: exchange.searchId ?? undefined,
-    });
+    const contentType = contentTypeOf(reply);
+    const error = makeError(
+      classified.errorClass,
+      message,
+      {
+        statusCode: reply.status,
+        type: bodyType === null ? null : this.#scrub(bodyType),
+        requestIds: identity.requestIds,
+        rayIds: identity.rayIds,
+        attempts: exchange.attemptNumber,
+        idempotencyKey: spec.idempotencyKey ?? undefined,
+        contentType:
+          bodyType === null
+            ? contentType === null
+              ? undefined
+              : this.#scrub(contentType)
+            : undefined,
+        bodyExcerpt: bodyType === null ? bodyExcerpt(reply.body, this.#secret) : undefined,
+        retryable: classified.retryable && performedId === null,
+        retryAfter: retryAfter ?? undefined,
+        ...metaFields(meta, identity.requestIds),
+        searchId: exchange.searchId === null ? undefined : this.#scrub(exchange.searchId),
+      },
+      undefined,
+      this.#secret,
+    );
     if (error instanceof MethodNotAllowedError) {
-      setFields(error, { allow: reply.header('Allow') ?? undefined });
+      const allow = reply.header('Allow');
+      setFields(error, { allow: allow === null ? undefined : this.#scrub(allow) });
     } else if (error instanceof ValidationError) {
-      setFields(error, { fieldErrors: decodeFieldErrors(body?.['errors']) });
+      setFields(error, { fieldErrors: this.#scrubFieldErrors(body?.['errors']) });
     }
     return { error, identity };
   }
@@ -311,30 +364,36 @@ export class RequestErrors {
     } = {},
   ): UnexpectedResponseError {
     const { spec } = exchange;
-    const identity = detail.identity ?? exchange.identity();
+    const identity = this.#scrubIdentity(detail.identity ?? exchange.identity());
     const performedId = exchange.performedSearchId;
+    const shownPerformedId = performedId === null ? null : this.#scrub(performedId);
+    const location = reply.isRedirect ? reply.header('Location') : null;
+    const shownLocation = location === null ? null : this.#scrub(location);
+    const encoding = reply.undecodedEncoding;
+    const shownEncoding = encoding === null ? null : this.#scrub(encoding);
     const message = reply.isRedirect
-      ? redirectMessage(reply.header('Location'), identity, performedId)
+      ? redirectMessage(shownLocation, identity, shownPerformedId)
       : decodeFailureMessage(
           reply.status,
           identity,
           detail.resendKey ?? null,
-          reply.undecodedEncoding,
-          performedId,
+          shownEncoding,
+          shownPerformedId,
         );
     return unexpectedResponseError(message, {
       status: reply.status,
       identity,
-      meta: metaOf(reply, spec.idempotencyKey),
+      meta: redactMeta(metaOf(reply, spec.idempotencyKey), this.#secret),
       attempts: exchange.attemptNumber,
       key: spec.idempotencyKey,
       contentType: contentTypeOf(reply),
-      excerpt: bodyExcerpt(reply.body),
-      location: reply.isRedirect ? reply.header('Location') : null,
+      excerpt: bodyExcerpt(reply.body, this.#secret),
+      location,
       retryAfter: this.retryAfter(reply),
       searchId: exchange.searchId,
       retryable: performedId === null ? undefined : false,
       cause: detail.cause,
+      secret: this.#secret,
     });
   }
 
@@ -356,11 +415,14 @@ export class RequestErrors {
       return waitTimeoutError(knownId, {
         key: spec.idempotencyKey,
         lastSearch: state?.lastSearch ?? null,
-        identity: beforeAnyAttempt ? (state?.lastIdentity ?? null) : exchange.identity(),
+        identity: beforeAnyAttempt
+          ? (state?.lastIdentity ?? null)
+          : this.#scrubIdentity(exchange.identity()),
         // Before this request's first attempt the last response is the previous request's; after one, it is this
         // request's last response, and a request that got none carries none.
-        meta: beforeAnyAttempt ? (state?.lastMeta ?? null) : meta,
+        meta: beforeAnyAttempt ? (state?.lastMeta ?? null) : this.#scrubMeta(meta),
         retryAfter: beforeAnyAttempt ? (state?.lastRetryAfter ?? null) : retryAfter,
+        secret: this.#secret,
       });
     }
     // Only a POST whose outcome is unknown can end this way; once the search ID is known, a wait ends above.
@@ -371,14 +433,22 @@ export class RequestErrors {
     if (reply?.status === 429) {
       return this.errorFor(reply, exchange);
     }
-    return makeError(APITimeoutError, deadlineMessage(exchange.identity()), {
-      ...metaFields(meta, exchange.requestIds),
-      retryAfter: retryAfter ?? undefined,
-      requestIds: exchange.requestIds,
-      rayIds: exchange.rayIds,
-      attempts: exchange.attemptNumber,
-      idempotencyKey: spec.idempotencyKey ?? undefined,
-    });
+    const identity = this.#scrubIdentity(exchange.identity());
+    const shownMeta = this.#scrubMeta(meta);
+    return makeError(
+      APITimeoutError,
+      deadlineMessage(identity),
+      {
+        ...metaFields(shownMeta, identity.requestIds),
+        retryAfter: retryAfter ?? undefined,
+        requestIds: identity.requestIds,
+        rayIds: identity.rayIds,
+        attempts: exchange.attemptNumber,
+        idempotencyKey: spec.idempotencyKey ?? undefined,
+      },
+      undefined,
+      this.#secret,
+    );
   }
 
   /**
@@ -401,20 +471,24 @@ export class RequestErrors {
     // A partial response is the request's last, recorded with its arrival time.
     const { meta, retryAfter } = this.#answer(exchange, null, spec.idempotencyKey);
     const performedId = exchange.performedSearchId;
+    const identity = this.#scrubIdentity(exchange.identity());
+    const shownPerformedId = performedId === null ? null : this.#scrub(performedId);
+    const shownMeta = this.#scrubMeta(meta);
     return makeError(
       sent.timedOut ? APITimeoutError : APIConnectionError,
-      connectionMessage(sent.timedOut, exchange.identity(), performedId),
+      connectionMessage(sent.timedOut, identity, shownPerformedId),
       {
-        requestIds: exchange.requestIds,
-        rayIds: exchange.rayIds,
+        requestIds: identity.requestIds,
+        rayIds: identity.rayIds,
         attempts: exchange.attemptNumber,
         idempotencyKey: spec.idempotencyKey ?? undefined,
-        searchId: exchange.searchId ?? undefined,
+        searchId: exchange.searchId === null ? undefined : this.#scrub(exchange.searchId),
         retryable: performedId === null ? undefined : false,
-        ...metaFields(meta, exchange.requestIds),
+        ...metaFields(shownMeta, identity.requestIds),
         retryAfter: retryAfter ?? undefined,
       },
       sent.error,
+      this.#secret,
     );
   }
 
@@ -441,11 +515,12 @@ export class RequestErrors {
     const conflict = last?.status === 409 && last.typed.type === 'idempotency_key_in_progress';
     return outcomeUnknownError(pending, {
       attempts: exchange.attemptNumber,
-      identity,
-      meta,
+      identity: this.#scrubIdentity(identity),
+      meta: this.#scrubMeta(meta),
       retryAfter,
       conflict,
       cause,
+      secret: this.#secret,
     });
   }
 }

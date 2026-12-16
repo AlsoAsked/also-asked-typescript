@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  APIConnectionError,
   APIError,
   APITimeoutError,
+  ConfigurationError,
   InvalidArgumentError,
   NotFoundError,
   RateLimitError,
@@ -9,8 +11,9 @@ import {
   SearchOutcomeUnknownError,
   SearchWaitTimeoutError,
   ServerError,
+  UnexpectedResponseError,
 } from '../../src/index.ts';
-import { RUNNING, SEARCH, scripted } from './support.ts';
+import { ACCOUNT, RUNNING, SEARCH, type Step, scripted } from './support.ts';
 
 describe('limits on time', () => {
   it("keeps the 409 message when a conflict sleep returns late past startSearch's budget", async () => {
@@ -124,7 +127,7 @@ describe('limits on time', () => {
   });
 
   it('ends startSearch with the outcome unknown when its 409 budget is spent', async () => {
-    const { client } = scripted([
+    const { client, requests } = scripted([
       {
         status: 409,
         body: { status: 'idempotency_key_in_progress', message: 'busy' },
@@ -132,7 +135,18 @@ describe('limits on time', () => {
         delay: 16_000,
       },
     ]);
-    await expect(client.startSearch('x')).rejects.toThrow('6 minutes');
+    const error = await client.startSearch('x').catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchOutcomeUnknownError);
+    expect(error).toMatchObject({
+      attempts: 1,
+      idempotencyKey: 'key-1',
+      cause: { name: 'APIError', statusCode: 409, type: 'idempotency_key_in_progress' },
+    });
+    expect((error as Error).message).toContain(
+      'another request is still using the idempotency key',
+    );
+    expect((error as Error).message).toContain('6 minutes');
+    expect(requests).toHaveLength(1);
   });
 
   it('cuts a backoff at the wait timeout and keeps the key', async () => {
@@ -177,10 +191,19 @@ describe('limits on time', () => {
   });
 
   it('bounds a poll by the wait timeout', async () => {
-    const { client } = scripted([{ body: RUNNING }]);
-    await expect(client.waitForSearch(SEARCH.id, { waitTimeout: 7000 })).rejects.toMatchObject({
+    const { client, clock, requests } = scripted([{ body: RUNNING }]);
+    const error = await client
+      .waitForSearch(SEARCH.id, { waitTimeout: 7000 })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchWaitTimeoutError);
+    expect(error).toMatchObject({
       searchId: SEARCH.id,
+      lastSearch: { id: SEARCH.id, status: 'running' },
     });
+    expect((error as Error).message).toContain('is still running');
+    expect(requests).toHaveLength(2);
+    expect(clock.sleeps).toEqual([5000, 2000]);
+    expect(clock.mono).toBe(7000);
   });
 
   it('raises the 429 when its sleep returns late past the wait timeout', async () => {
@@ -249,7 +272,8 @@ describe('limits on time', () => {
       { maxRetryWait: 3_600_000 },
     );
     await expect(client.startSearch('x')).resolves.toMatchObject({ status: 'running' });
-    expect(clock.mono).toBeGreaterThanOrEqual(1_500_000);
+    expect(clock.mono).toBe(1_500_000);
+    expect(clock.sleeps).toEqual([1_500_000]);
   });
 
   it('draws no jitter for an attempt whose bound has already passed, and keeps its error as the cause', async () => {
@@ -369,29 +393,72 @@ describe('a poll after a lost POST', () => {
   });
 
   it('makes every error of a poll of performSearch not retryable, and says the search exists', async () => {
+    const cases: readonly {
+      readonly name: string;
+      readonly steps: readonly Step[];
+      readonly options?: Parameters<typeof scripted>[1];
+      readonly errorClass: new (message: string, options?: ErrorOptions) => Error;
+      readonly saysCreated: boolean;
+    }[] = [
+      {
+        name: 'typed 500',
+        steps: [{ status: 500, body: { status: 'internal_server', message: 'x' } }],
+        errorClass: ServerError,
+        saysCreated: true,
+      },
+      {
+        name: 'typed 404',
+        steps: [{ status: 404, body: { status: 'not_found', message: 'gone' } }],
+        errorClass: NotFoundError,
+        saysCreated: false,
+      },
+      {
+        name: 'untyped 503',
+        steps: [{ status: 503, body: 'down' }],
+        errorClass: APIError,
+        saysCreated: true,
+      },
+      {
+        name: 'reset',
+        steps: [{ fault: 'reset' }],
+        errorClass: APIConnectionError,
+        saysCreated: true,
+      },
+      {
+        name: 'timeout',
+        steps: [{ body: RUNNING, delay: 100 }],
+        options: { requestTimeout: 50, maxRetries: 0 },
+        errorClass: APITimeoutError,
+        saysCreated: true,
+      },
+      {
+        name: 'bad 200 body',
+        steps: [{ body: 'plain text', headers: { 'content-type': 'text/plain' } }],
+        errorClass: UnexpectedResponseError,
+        saysCreated: true,
+      },
+    ];
+    for (const { name, steps, options, errorClass, saysCreated } of cases) {
+      const perform = scripted([started, ...steps], options ?? { maxRetries: 0 });
+      const error = await perform.client
+        .performSearch(['a', 'b'])
+        .catch((caught: unknown) => caught);
+      expect(error, name).toBeInstanceOf(errorClass);
+      expect(error, name).toMatchObject({ retryable: false, searchId: SEARCH.id });
+      if (saysCreated) {
+        expect((error as Error).message, name).toContain(
+          `Search ${SEARCH.id} was created. To keep waiting for it, call waitForSearch("${SEARCH.id}"); don't perform it again.`,
+        );
+      } else {
+        expect((error as Error).message, name).not.toContain('was created');
+      }
+    }
+    // A poll's 429 retries (or ends the wait as SearchWaitTimeoutError), so it never raises RateLimitError here.
     const broken = { status: 500, body: { status: 'internal_server', message: 'x' } };
-    const perform = scripted([started, broken], { maxRetries: 0 });
-    const error = await perform.client.performSearch(['a', 'b']).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(ServerError);
-    expect(error).toMatchObject({ retryable: false, searchId: SEARCH.id });
-    expect((error as ServerError).message).toMatch(
-      /^x Search 9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba was created\. To keep waiting for it, call waitForSearch\("9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba"\); don't perform it again\. (?:Request IDs|No request ID|No response)/u,
-    );
     const wait = scripted([broken], { maxRetries: 0 });
     const waited = await wait.client.waitForSearch(SEARCH.id).catch((caught: unknown) => caught);
     expect(waited).toMatchObject({ retryable: true });
     expect((waited as ServerError).message).not.toContain('was created');
-    const gone = { status: 404, body: { status: 'not_found', message: 'gone' } };
-    const missing = scripted([started, gone], { maxRetries: 0 });
-    const notFound = await missing.client
-      .performSearch(['a', 'b'])
-      .catch((caught: unknown) => caught);
-    expect(notFound).toBeInstanceOf(NotFoundError);
-    expect(notFound).toMatchObject({ retryable: false, searchId: SEARCH.id });
-    expect((notFound as NotFoundError).message).not.toContain('was created');
-    const untyped = scripted([started, { status: 404, body: 'gone' }], { maxRetries: 0 });
-    const plain = await untyped.client.performSearch(['a', 'b']).catch((caught: unknown) => caught);
-    expect((plain as APIError).message).toContain('was created');
   });
 
   it('ends a wait on the known search with SearchWaitTimeoutError', async () => {
@@ -427,9 +494,12 @@ describe('a retried delete', () => {
   };
 
   it('confirms the deletion whichever order the failures came in', async () => {
+    const server = { status: 500, body: { status: 'internal_server', message: 'x' } };
     for (const failures of [
       [{ fault: 'reset' as const }, limited],
       [limited, { fault: 'reset' as const }],
+      [server, limited],
+      [limited, server],
     ]) {
       const { client, requests } = scripted([
         ...failures,
@@ -492,13 +562,22 @@ describe('the metadata of a wait that ran out of time', () => {
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SearchWaitTimeoutError);
     expect(error).toMatchObject({ requestId: 'post-request', credits: 90 });
+    expect(error).not.toHaveProperty('rayId');
   });
 
   it('carries nothing of an earlier poll when the last poll got no response', async () => {
     const poll = {
       status: 200,
       body: RUNNING,
-      headers: { 'x-request-id': 'poll-request', 'x-alsoasked-credits': '80' },
+      headers: {
+        'x-request-id': 'poll-request',
+        'x-alsoasked-credits': '80',
+        'cf-ray': 'poll-ray',
+        'x-ratelimit-limit': '200',
+        'x-ratelimit-remaining': '199',
+        'x-ratelimit-reset': '1796126700',
+        'retry-after': '2',
+      },
     };
     const { client } = scripted([started, poll, { fault: 'reset' }], { maxRetries: 3 });
     const error = await client
@@ -507,6 +586,9 @@ describe('the metadata of a wait that ran out of time', () => {
     expect(error).toBeInstanceOf(SearchWaitTimeoutError);
     expect(error).not.toHaveProperty('requestId');
     expect(error).not.toHaveProperty('credits');
+    expect(error).not.toHaveProperty('rayId');
+    expect(error).not.toHaveProperty('rateLimit');
+    expect(error).not.toHaveProperty('retryAfter');
   });
 
   it('ends the wait at the bound even when the sleep returns early', async () => {
@@ -542,7 +624,7 @@ describe('cancellation reasons', () => {
 });
 
 describe('search inputs from JavaScript', () => {
-  it('refuses null, and startSearch ignores a waitTimeout', async () => {
+  it('refuses null inputs, and ignores a JavaScript-only startSearch waitTimeout', async () => {
     const { client, requests } = scripted([{ body: RUNNING }]);
     for (const name of ['language', 'region', 'depth', 'fresh', 'notifyWebhooks', 'coordinates']) {
       await expect(client.performSearch('x', { [name]: null } as never)).rejects.toBeInstanceOf(
@@ -561,6 +643,34 @@ describe('search inputs from JavaScript', () => {
     for (const options of [{ page: null }, { count: null }] as never[]) {
       expect(() => client.iterateSearches(options)).toThrow(InvalidArgumentError);
     }
+  });
+
+  it('walks pages with the default count, skips repeated IDs and stops on an empty page', async () => {
+    const defaults = scripted([{ body: { results: [], total: 0, page: 1 } }]);
+    expect((await defaults.client.iterateSearches().next()).done).toBe(true);
+    expect(defaults.requests[0]?.url).toContain('/v1.1/search?page=1&count=100');
+
+    const explicit = scripted([{ body: { results: [], total: 0, page: 3 } }]);
+    expect((await explicit.client.iterateSearches({ page: 3, count: 5 }).next()).done).toBe(true);
+    expect(explicit.requests[0]?.url).toContain('/v1.1/search?page=3&count=5');
+
+    const pages = scripted([
+      { body: { results: [{ id: 'a' }], total: 3, page: 1 } },
+      { body: { results: [{ id: 'a' }], total: 3, page: 2 } },
+      { body: { results: [{ id: 'b' }], total: 3, page: 3 } },
+      { body: { results: [], total: 3, page: 4 } },
+    ]);
+    const ids: string[] = [];
+    for await (const item of pages.client.iterateSearches({ count: 1 })) {
+      ids.push(item.id);
+    }
+    expect(ids).toEqual(['a', 'b']);
+    expect(pages.requests.map((request) => request.url)).toEqual([
+      expect.stringContaining('/v1.1/search?page=1&count=1'),
+      expect.stringContaining('/v1.1/search?page=2&count=1'),
+      expect.stringContaining('/v1.1/search?page=3&count=1'),
+      expect.stringContaining('/v1.1/search?page=4&count=1'),
+    ]);
   });
 
   it('keeps searchInputs to the terms and options sent', async () => {
@@ -642,5 +752,70 @@ describe('a wait that ends while a body is being read', () => {
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SearchWaitTimeoutError);
     expect(error).toMatchObject({ requestId: 'poll-1', credits: 70 });
+  });
+});
+
+describe('closing during a call', () => {
+  it('finishes a performSearch wait after close and makes its next poll', async () => {
+    let active: { close(): void } | undefined;
+    const run = scripted([{ body: RUNNING }, { body: SEARCH }], {}, (clock) => ({
+      sleep: async (ms, signal) => {
+        active?.close();
+        await clock.sleep(ms, signal);
+      },
+    }));
+    active = run.client;
+    const search = await run.client.performSearch('x');
+    expect(search).toMatchObject({ id: SEARCH.id, isComplete: true });
+    expect(run.requests).toHaveLength(2);
+    await expect(run.client.getAccount()).rejects.toBeInstanceOf(ConfigurationError);
+  });
+
+  it('finishes a waitForSearch poll after close', async () => {
+    let active: { close(): void } | undefined;
+    const run = scripted([{ body: RUNNING }, { body: SEARCH }], {}, (clock) => ({
+      sleep: async (ms, signal) => {
+        active?.close();
+        await clock.sleep(ms, signal);
+      },
+    }));
+    active = run.client;
+    const search = await run.client.waitForSearch(SEARCH.id);
+    expect(search).toMatchObject({ id: SEARCH.id, isComplete: true });
+    expect(run.requests).toHaveLength(2);
+  });
+
+  it('finishes a retry after close', async () => {
+    let active: { close(): void } | undefined;
+    const run = scripted(
+      [
+        {
+          status: 503,
+          body: 'down',
+          before: () => {
+            active?.close();
+          },
+        },
+        { body: ACCOUNT },
+      ],
+      { maxRetries: 1 },
+    );
+    active = run.client;
+    expect((await run.client.getAccount()).credits).toBe(110);
+    expect(run.requests).toHaveLength(2);
+  });
+
+  it('raises ConfigurationError at the next iterateSearches page after close', async () => {
+    const { client, requests } = scripted([
+      { body: { results: [{ id: 'search-a' }], total: 2, page: 1 } },
+    ]);
+    const iterator = client.iterateSearches({ count: 1 });
+    const first = await iterator.next();
+    expect(first).toMatchObject({ done: false, value: { id: 'search-a' } });
+    client.close();
+    const error = await iterator.next().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ConfigurationError);
+    expect((error as Error).message).toContain('closed');
+    expect(requests).toHaveLength(1);
   });
 });

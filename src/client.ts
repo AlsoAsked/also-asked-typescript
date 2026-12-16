@@ -101,7 +101,7 @@ export class AlsoAskedClient {
     this.#config = makeConfig(apiKey, given);
     seams.observeConfig?.(this.#config);
     this.#seams = seams;
-    this.#errors = new RequestErrors();
+    this.#errors = new RequestErrors(this.#config.apiKey);
     this.#loop = new RetryLoop(new Transport(this.#config, seams), this.#errors, seams);
   }
 
@@ -143,8 +143,10 @@ export class AlsoAskedClient {
   }
 
   /**
-   * Closes the client: every later call raises `ConfigurationError` before sending anything. Optional, since the
-   * client uses the runtime's `fetch` (or the injected one, which it leaves open) and holds no connections.
+   * Closes the client: every later call raises `ConfigurationError` before sending anything, while a call already
+   * in progress finishes, including its retries and wait polls. The next page of a lazy `iterateSearches` walk is a
+   * new call, so it raises `ConfigurationError` too. Optional, since the client uses the runtime's `fetch` (or the
+   * injected one, which it leaves open) and holds no connections.
    */
   close(): void {
     this.#closed = true;
@@ -352,6 +354,8 @@ export class AlsoAskedClient {
    * `SearchOutcomeUnknownError`, the search may have been created and charged: to get it without paying twice,
    * call `performSearch` again with the same terms in the same order, the same options and
    * `idempotencyKey: error.idempotencyKey` before `error.retryBefore`.
+   * A `waitTimeout` isn't an option of this call; JavaScript callers that pass one have it ignored, because a
+   * started search has no wait bound.
    *
    * @param terms - One term or a non-empty list, sent in order and never trimmed or de-duplicated.
    * @param options - The search inputs and `signal`.
@@ -476,6 +480,9 @@ export class AlsoAskedClient {
   /**
    * Creates an idempotency key (a UUID v4) to store before the call, so a retry can send it again.
    *
+   * @remarks
+   * It sends nothing and stays usable after `close()`.
+   *
    * @returns The key.
    * @example
    * ```ts
@@ -483,13 +490,11 @@ export class AlsoAskedClient {
    * ```
    */
   newIdempotencyKey(): string {
-    this.#ensureOpen();
     return validateIdempotencyKey(this.#seams.newKey());
   }
 
   /** Sends a request with the client's limits for whatever the call doesn't set. */
   async #send(input: RequestInput): ReturnType<RetryLoop['request']> {
-    this.#ensureOpen();
     validateSignal(input.signal);
     return await this.#loop.request(
       requestSpec(
@@ -581,12 +586,12 @@ export class AlsoAskedClient {
       }
       if (!firstGet) {
         if (waitBound.expired()) {
-          throw waitTimedOut(state, searchId);
+          throw waitTimedOut(state, searchId, this.#config.apiKey);
         }
         const { sleep, cut } = boundedDelay(gap, [waitBound]);
         await seams.sleep(sleep, signal);
         if (cut) {
-          throw waitTimedOut(state, searchId);
+          throw waitTimedOut(state, searchId, this.#config.apiKey);
         }
       }
       const outcome = await this.#send({

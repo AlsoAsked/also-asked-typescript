@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript6';
 import { describe, expect, it } from 'vitest';
 import {
   DecodeError,
@@ -16,19 +18,34 @@ import {
   SearchSummaryModel,
   WebhookEventModel,
 } from '../../src/internal/model-classes.ts';
+import { decodeWebhook } from '../../src/internal/webhook-decode.ts';
 import type { Coordinates, FieldError, RateLimit, ResponseMeta } from '../../src/models.ts';
+import { CORPUS_PRESENT, CORPUS_SKIP_MESSAGE } from '../conformance/corpus.ts';
+
+interface ManifestType {
+  readonly kind: string;
+  readonly name?: string;
+}
 
 interface ManifestField {
   readonly concept: string;
   readonly missing?: unknown;
+  readonly type?: ManifestType;
+  readonly optional?: boolean;
+  readonly wireNullable?: boolean;
+  readonly modelNullable?: boolean;
 }
 
 interface ManifestModel {
   readonly fields: readonly ManifestField[];
 }
 
-const manifest = JSON.parse(
-  readFileSync(new URL('../../conformance/spec/models.json', import.meta.url), 'utf8'),
+const manifest = (
+  CORPUS_PRESENT
+    ? JSON.parse(
+        readFileSync(new URL('../../conformance/spec/models.json', import.meta.url), 'utf8'),
+      )
+    : { models: {} }
 ) as { readonly models: Readonly<Record<string, ManifestModel>> };
 
 const RATE_LIMIT = {
@@ -127,10 +144,58 @@ const DEFAULT_MODELS: Readonly<Record<string, object | undefined>> = {
   Result: resultDefaults,
   Account: decodeAccount({ id: 'id' }, META),
   FieldError: decodeFieldErrors([{}])[0],
+  WebhookEvent: decodeWebhook(new TextEncoder().encode('{"id":"id"}')),
 };
 
 function expectedMissing(missing: unknown): unknown {
   return missing === '1970-01-01T00:00:00Z' ? new Date(0) : missing;
+}
+
+interface DefaultExpectation {
+  readonly label: string;
+  readonly actual: unknown;
+  readonly expected: unknown;
+}
+
+function manifestDefaultExpectations(
+  modelName: string,
+  actual: Readonly<Record<string, unknown>>,
+): DefaultExpectation[] {
+  const expectations: DefaultExpectation[] = [];
+  for (const field of manifest.models[modelName]?.fields ?? []) {
+    if (field.missing === 'error') {
+      continue;
+    }
+    if (modelName === 'WebhookEvent' && field.concept === 'search') {
+      const searchRecord = actual['search'] as Readonly<Record<string, unknown>>;
+      for (const searchField of manifest.models['Search']?.fields ?? []) {
+        if (searchField.missing === 'error') {
+          expectations.push({
+            label: 'WebhookEvent.search.id',
+            actual: searchRecord[searchField.concept],
+            expected: 'id',
+          });
+          continue;
+        }
+        expectations.push({
+          label: `WebhookEvent.search.${searchField.concept}`,
+          actual: searchRecord[searchField.concept],
+          expected: expectedMissing(searchField.missing),
+        });
+      }
+      continue;
+    }
+    const expected =
+      modelName === 'WebhookEvent' && field.concept === 'format'
+        ? 'v1'
+        : expectedMissing(field.missing);
+    expectations.push({
+      label: `${modelName}.${field.concept}`,
+      actual: actual[field.concept],
+      expected,
+    });
+  }
+  return expectations;
 }
 
 const HELPER_GETTERS = new Set(['isDeleted', 'isComplete', 'isSuccess']);
@@ -157,6 +222,22 @@ function publicFields(instance: object): string[] {
 }
 
 describe('the model manifest', () => {
+  it(
+    CORPUS_PRESENT
+      ? 'checks the model manifest against src/models.ts'
+      : `checks the model manifest: ${CORPUS_SKIP_MESSAGE}`,
+    // biome-ignore lint/style/noDoneCallback: Vitest passes the test context, not a done callback.
+    (context) => {
+      if (!CORPUS_PRESENT) {
+        context.skip(CORPUS_SKIP_MESSAGE);
+        return;
+      }
+      expect(CORPUS_PRESENT).toBe(true);
+    },
+  );
+  if (!CORPUS_PRESENT) {
+    return;
+  }
   it('has a test entry for every manifest model', () => {
     expect(Object.keys(MODELS).sort()).toEqual(Object.keys(manifest.models).sort());
   });
@@ -174,18 +255,172 @@ describe('the model manifest', () => {
     expect(() => decodePage({ results: [{}] }, META)).toThrow(DecodeError);
   });
 
+  it('leaves meta out of JSON.stringify on Search, Account and SearchPage', () => {
+    const values: readonly (readonly [string, { readonly meta: ResponseMeta | null }])[] = [
+      ['Search', decodeSearch({ id: 'id' }, META)],
+      ['Account', decodeAccount({ id: 'id' }, META)],
+      ['SearchPage', decodePage({ results: [{ id: 'id' }] }, META)],
+    ];
+    for (const [name, value] of values) {
+      expect(value.meta, name).toEqual(META);
+      expect(Object.keys(value), name).not.toContain('meta');
+      expect(JSON.parse(JSON.stringify(value)) as Record<string, unknown>, name).not.toHaveProperty(
+        'meta',
+      );
+    }
+  });
+
   for (const [name, instance] of Object.entries(DEFAULT_MODELS)) {
     it(`${name} decodes missing fields to the manifest defaults`, () => {
       expect(instance, name).toBeDefined();
-      const actual = instance as Readonly<Record<string, unknown>>;
-      for (const field of manifest.models[name]?.fields ?? []) {
-        if (field.missing === 'error') {
-          continue;
-        }
-        expect(actual[field.concept], `${name}.${field.concept}`).toEqual(
-          expectedMissing(field.missing),
-        );
+      for (const { label, actual, expected } of manifestDefaultExpectations(
+        name,
+        instance as Readonly<Record<string, unknown>>,
+      )) {
+        expect(actual, label).toEqual(expected);
       }
     });
   }
+
+  it('keeps manifest nullability consistent with the missing defaults', () => {
+    for (const [name, model] of Object.entries(manifest.models)) {
+      for (const field of model.fields) {
+        if (field.missing === undefined || field.missing === 'derived') {
+          continue;
+        }
+        if (field.missing === 'error' || typeof field.missing === 'string') {
+          expect(field.modelNullable === true, `${name}.${field.concept}`).toBe(false);
+        } else {
+          expect(field.modelNullable === true, `${name}.${field.concept}`).toBe(
+            field.missing === null,
+          );
+        }
+      }
+    }
+  });
+
+  it('declares every manifest field with the manifest type, nullability and optionality', () => {
+    const modelsFile = fileURLToPath(new URL('../../src/models.ts', import.meta.url));
+    const program = ts.createProgram([modelsFile], {
+      strict: true,
+      noEmit: true,
+      target: ts.ScriptTarget.ES2023,
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      allowImportingTsExtensions: true,
+      types: [],
+      lib: ['lib.es2023.d.ts'],
+      skipLibCheck: true,
+    });
+    const checker = program.getTypeChecker();
+    const source = program.getSourceFile(modelsFile);
+    expect(source).toBeDefined();
+    if (source === undefined) {
+      return;
+    }
+    const interfaces = new Map<string, ts.InterfaceDeclaration>();
+    for (const statement of source.statements) {
+      if (ts.isInterfaceDeclaration(statement)) {
+        interfaces.set(statement.name.text, statement);
+      }
+    }
+    const includesNull = (type: ts.Type): boolean => {
+      // biome-ignore lint/suspicious/noBitwiseOperators: TypeScript type flags are a bitmask.
+      if ((type.flags & ts.TypeFlags.Null) !== 0) {
+        return true;
+      }
+      return type.isUnion() && type.types.some((part) => includesNull(part));
+    };
+    const typeMatches = (text: string, expected: ManifestType | undefined): boolean => {
+      if (expected === undefined) {
+        return true;
+      }
+      switch (expected.kind) {
+        case 'string':
+          return text.split('|').some((part) => part.trim() === 'string');
+        case 'enum':
+          return expected.name !== undefined && text.includes(expected.name);
+        case 'boolean':
+          return text.includes('boolean');
+        case 'integer':
+        case 'number':
+          return text.includes('number');
+        case 'datetime':
+          return text.includes('Date');
+        case 'list':
+          return text.includes('[]') || text.includes('ReadonlyArray');
+        case 'model':
+          return expected.name !== undefined && text.includes(expected.name);
+        default:
+          return true;
+      }
+    };
+    for (const [name, model] of Object.entries(manifest.models)) {
+      const declaration = interfaces.get(name);
+      expect(declaration, name).toBeDefined();
+      if (declaration === undefined) {
+        continue;
+      }
+      const properties = new Map<string, ts.PropertySignature>();
+      for (const member of declaration.members) {
+        if (
+          ts.isPropertySignature(member) &&
+          member.name !== undefined &&
+          ts.isIdentifier(member.name)
+        ) {
+          properties.set(member.name.text, member);
+        }
+      }
+      for (const field of model.fields) {
+        const property = properties.get(field.concept);
+        expect(property, `${name}.${field.concept}`).toBeDefined();
+        if (property === undefined) {
+          continue;
+        }
+        expect(property.questionToken !== undefined, `${name}.${field.concept} optional`).toBe(
+          field.optional === true,
+        );
+        const type = checker.getTypeAtLocation(property);
+        expect(includesNull(type), `${name}.${field.concept} nullable`).toBe(
+          field.modelNullable === true,
+        );
+        const typeText =
+          property.type === undefined ? checker.typeToString(type) : property.type.getText(source);
+        expect(typeMatches(typeText, field.type), `${name}.${field.concept} type ${typeText}`).toBe(
+          true,
+        );
+      }
+    }
+  });
+
+  it('decodes coordinates only when both latitude and longitude are finite numbers', () => {
+    const coordinates = decodeSearch(
+      { id: 'x', latitude: 51.5, longitude: -0.1 },
+      null,
+    ).coordinates;
+    expect(coordinates).toEqual({ latitude: 51.5, longitude: -0.1 });
+    for (const wire of [
+      { latitude: 51.5 },
+      { latitude: 51.5, longitude: null },
+      { latitude: '51.5', longitude: -0.1 },
+      { latitude: Number.NaN, longitude: -0.1 },
+      { latitude: 51.5, longitude: Number.POSITIVE_INFINITY },
+    ]) {
+      expect(decodeSearch({ id: 'x', ...wire }, null).coordinates).toBeNull();
+    }
+  });
+
+  it('has no missing defaults for coordinates and rate limits, and only replayed for metadata', () => {
+    for (const name of ['Coordinates', 'RateLimit']) {
+      expect(
+        manifest.models[name]?.fields.every((field) => field.missing === undefined),
+        name,
+      ).toBe(true);
+    }
+    expect(
+      manifest.models['ResponseMeta']?.fields
+        .filter((field) => field.missing !== undefined)
+        .map((field) => [field.concept, field.missing]),
+    ).toEqual([['replayed', false]]);
+  });
 });

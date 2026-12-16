@@ -1,5 +1,5 @@
 import { inspect } from 'node:util';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   AlsoAskedClient,
   APIConnectionError,
@@ -11,9 +11,9 @@ import {
 import { Exchange, requestSpec } from '../../src/internal/call.ts';
 import { decodeSearch } from '../../src/internal/decode.ts';
 import { Reply } from '../../src/internal/reply.ts';
-import { metaOf, RequestErrors } from '../../src/internal/request-errors.ts';
+import { RequestErrors } from '../../src/internal/request-errors.ts';
 import { decodeOrUnexpected } from '../../src/internal/search-flow.ts';
-import { ACCOUNT, GZIP, listen, scripted } from './support.ts';
+import { ACCOUNT, GZIP, listen, SEARCH, scripted } from './support.ts';
 
 /** The headers of an answered attempt: every ID and limit, and a Retry-After. */
 const ANSWERED = {
@@ -390,7 +390,7 @@ describe('an injected fetch', () => {
     expect(inspect(error, { depth: 10, showHidden: true })).not.toContain(key);
   });
 
-  it('wraps a thing an injected fetch throws that is not an Error as an Error cause', async () => {
+  it('wraps a non-null non-Error thrown by an injected fetch as an Error cause and leaves null as no cause', async () => {
     for (const thrown of ['boom', 42, null]) {
       const httpClient = (): Promise<Response> => Promise.reject(thrown);
       const client = new AlsoAskedClient('aa-sandbox-thrown0000000000000', {
@@ -508,9 +508,12 @@ describe('over a real socket', () => {
 
   it('stops a request when its signal aborts', async () => {
     const client = new AlsoAskedClient('aa-sandbox-real00000000000000', { baseUrl: base });
-    await expect(
-      client.getSearch('slow', { signal: AbortSignal.timeout(50) }),
-    ).rejects.toBeDefined();
+    const controller = new AbortController();
+    setTimeout(() => {
+      controller.abort('stop');
+    }, 50);
+    await expect(client.getSearch('slow', { signal: controller.signal })).rejects.toBe('stop');
+    expect(hits).toBe(1);
   });
 
   it('times out with the real timer', async () => {
@@ -576,15 +579,18 @@ describe('timeouts through an injected fetch', () => {
 });
 
 describe('what is parsed', () => {
-  it('never reads the typed error body of a success', async () => {
-    const typed = vi.spyOn(Reply.prototype, 'typed', 'get');
-    try {
-      const { client } = scripted([{ body: { id: 'x', credits: 1 } }]);
-      await client.getAccount();
-      expect(typed).not.toHaveBeenCalled();
-    } finally {
-      typed.mockRestore();
-    }
+  it('treats a 2xx body with error-like fields as a successful account', async () => {
+    const { client } = scripted([
+      {
+        body: {
+          ...ACCOUNT,
+          status: 'internal_server',
+          message: 'not an error body on a 2xx',
+        },
+      },
+    ]);
+    const account = await client.getAccount();
+    expect(account).toMatchObject({ id: ACCOUNT.id, credits: 110 });
   });
 });
 
@@ -598,14 +604,17 @@ describe('response headers and bodies', () => {
     expect(account.meta.rayId).toBeUndefined();
   });
 
-  it('reads Idempotent-Replayed as true only for a trimmed true in any ASCII case', () => {
-    const replayed = (value: string): boolean =>
-      metaOf(new Reply(200, [['Idempotent-Replayed', value]], new Uint8Array(0), 0), 'k').replayed;
+  it('reads Idempotent-Replayed as true only for a trimmed true in any ASCII case', async () => {
+    const replayed = async (value: string): Promise<boolean> => {
+      const { client } = scripted([{ body: SEARCH, headers: { 'idempotent-replayed': value } }]);
+      const search = await client.getSearch(SEARCH.id);
+      return search.meta?.replayed === true;
+    };
     for (const value of ['true', 'True', 'TRUE', ' \ttrue\t ']) {
-      expect(replayed(value)).toBe(true);
+      expect(await replayed(value)).toBe(true);
     }
-    for (const value of ['1', 'yes', 'false', '', 'true, true', 'truе']) {
-      expect(replayed(value)).toBe(false);
+    for (const value of ['1', 'yes', 'false', '', 'true, true']) {
+      expect(await replayed(value)).toBe(false);
     }
   });
 

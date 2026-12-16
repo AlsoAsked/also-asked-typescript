@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AlsoAskedClient, ConfigurationError, InvalidArgumentError } from '../../src/index.ts';
 import { ACCOUNT, listen, scripted } from './support.ts';
@@ -8,6 +9,18 @@ describe('construction', () => {
     expect(client.newIdempotencyKey()).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
     );
+  });
+
+  it('creates a different idempotency key after close without sending anything', () => {
+    const { client, requests } = scripted([], {}, () => ({ newKey: () => randomUUID() }));
+    const before = client.newIdempotencyKey();
+    client.close();
+    const after = client.newIdempotencyKey();
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+    expect(after).toMatch(uuid);
+    expect(after).not.toBe(before);
+    expect(client.newIdempotencyKey()).toMatch(uuid);
+    expect(requests).toHaveLength(0);
   });
 
   it('infers the environment from the key prefix', () => {
@@ -48,7 +61,9 @@ describe('configuration', () => {
   });
 
   it('refuses every call after close, sending nothing', async () => {
-    const { client, requests } = scripted([{ body: { id: 'x', credits: 1 } }]);
+    const { client, requests } = scripted([{ body: { id: 'x', credits: 1 } }], {}, () => ({
+      newKey: () => randomUUID(),
+    }));
     client.close();
     client.close();
     const closed = expect.objectContaining({
@@ -63,7 +78,9 @@ describe('configuration', () => {
     await expect(client.deleteSearch('abc')).rejects.toThrow(closed);
     await expect(client.listSearches()).rejects.toThrow(closed);
     expect(() => client.iterateSearches()).toThrow(closed);
-    expect(() => client.newIdempotencyKey()).toThrow(closed);
+    expect(client.newIdempotencyKey()).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+    );
     expect(requests).toHaveLength(0);
   });
 
@@ -76,17 +93,7 @@ describe('configuration', () => {
       'https://api.example.test/v1.1//',
       'https://api.example.test/v1.1?',
       'https://api.example.test/v1.1#',
-      'https://api.example.test/v1.1\\..\\..\\v1',
-      'https://api.example.test/v1.1/..',
-      'https://api.example.test/v1.1/%2e%2e',
-      'https://api.example.test/v1.1/%2e%2e/foo',
-      'https://api.example.test/v1.1/./gateway',
-      'https://api.example.test/v1.1\\gateway',
-      'https://api.example.test/v1.1\\',
-      'https://api.example.test\\gateway/v1.1',
-      'https://api.example.test/v1.1/.\t./gateway',
-      'https://api.example.test/v\t1.1',
-      'https://api.example.test/v1.1/\nfoo',
+      'https://user:pass@example.com/v1.1',
       'https://ex\u00e4mple.test/v1.1',
       'https://api.example.test:0/v1.1',
       'https://api.example.test:65536/v1.1',
@@ -106,34 +113,66 @@ describe('configuration', () => {
     expect(
       () => new AlsoAskedClient('aa-sandbox-unit0000', { baseUrl: 'https://x.test/v1' }),
     ).toThrow('Use /v1.1 instead');
-    expect(
-      () =>
-        new AlsoAskedClient('aa-sandbox-unit0000', {
-          baseUrl: 'https://api.example.test/v1.1\\..\\..\\v1',
-        }),
-    ).toThrow('Use /v1.1 instead');
-    for (const baseUrl of [
-      'https://api.example.test/v1.1/..',
-      'https://api.example.test/v1.1/%2e%2E',
-    ]) {
-      expect(() => new AlsoAskedClient('aa-sandbox-unit0000', { baseUrl })).toThrow('dot segments');
-    }
-    expect(
-      () =>
-        new AlsoAskedClient('aa-sandbox-unit0000', {
-          baseUrl: 'https://api.example.test/v1.1\\',
-        }),
-    ).toThrow('backslashes');
     for (const baseUrl of [
       'https://xn--exmple-cua.test/v1.1',
       'https://api.example.test:65535/v1.1',
       'https://api.example.test/v1/gateway/v1.1',
+      'https://api.example.test/v1.1/a.b',
       'http://localhost/v1.1',
       'http://127.8.9.10:8080/v1.1',
       'http://[::1]:8080/v1.1/',
     ]) {
       expect(() => new AlsoAskedClient('aa-sandbox-unit0000', { baseUrl })).not.toThrow();
     }
+  });
+
+  it('refuses base URLs with dot segments, backslashes or whitespace/control characters anywhere', () => {
+    for (const baseUrl of [
+      'https://api.example.test/v1.1/..',
+      'https://api.example.test/v1.1/%2e%2e',
+      'https://api.example.test/v1.1/%2e%2E',
+      'https://api.example.test/v1.1/%2e%2e/foo',
+      'https://api.example.test/v1.1/./gateway',
+      'https://api.example.test/v1.1/.%2e',
+      'https://api.example.test/v1.1/%2e.',
+      'https://api.example.test/v1.1/%2e',
+      'https://api.example.test/v1.1\\gateway',
+      'https://api.example.test/v1.1\\',
+      'https://api.example.test\\gateway/v1.1',
+      'https://api.example.test/v1.1/.\t./gateway',
+      'https://api.example.test/v\t1.1',
+      'https://api.example.test/v1.1/\nfoo',
+      'https://api.example.test/v1.1/a b',
+      'https://api.example.test/v1.1/a\u00a0b',
+    ]) {
+      expect(() => new AlsoAskedClient('aa-sandbox-unit0000', { baseUrl })).toThrow(
+        ConfigurationError,
+      );
+    }
+    expect(
+      () =>
+        new AlsoAskedClient('aa-sandbox-unit0000', {
+          baseUrl: 'https://api.example.test/v1.1/..',
+        }),
+    ).toThrow('dot segments');
+    expect(
+      () =>
+        new AlsoAskedClient('aa-sandbox-unit0000', {
+          baseUrl: 'https://api.example.test/v1.1/%2e%2E',
+        }),
+    ).toThrow('dot segments');
+    expect(
+      () =>
+        new AlsoAskedClient('aa-sandbox-unit0000', {
+          baseUrl: 'https://api.example.test/v1.1\\',
+        }),
+    ).toThrow('backslashes');
+    expect(
+      () =>
+        new AlsoAskedClient('aa-sandbox-unit0000', {
+          baseUrl: 'https://api.example.test/v1.1\\..\\..\\v1',
+        }),
+    ).toThrow('Use /v1.1 instead');
   });
 
   it('refuses runtime option values of the wrong type', () => {
@@ -152,15 +191,23 @@ describe('configuration', () => {
   });
 
   it('refuses a negative, NaN or infinite retry option or duration', () => {
-    for (const options of [
-      { maxRetries: -1 },
-      { maxRetryWait: -1 },
-      { maxRetryWait: Number.NaN },
-      { maxRetryWait: Number.POSITIVE_INFINITY },
-      { requestTimeout: Number.NaN },
-      { requestTimeout: Number.POSITIVE_INFINITY },
-    ]) {
+    const cases: readonly [Record<string, unknown>, string][] = [
+      [{ maxRetries: -1 }, 'maxRetries'],
+      [{ maxRetries: Number.NEGATIVE_INFINITY }, 'maxRetries'],
+      [{ maxRetries: Number.NaN }, 'maxRetries'],
+      [{ maxRetries: Number.POSITIVE_INFINITY }, 'maxRetries'],
+      [{ maxRetries: 1.5 }, 'maxRetries'],
+      [{ maxRetryWait: -1 }, 'maxRetryWait'],
+      [{ maxRetryWait: Number.NEGATIVE_INFINITY }, 'maxRetryWait'],
+      [{ maxRetryWait: Number.NaN }, 'maxRetryWait'],
+      [{ maxRetryWait: Number.POSITIVE_INFINITY }, 'maxRetryWait'],
+      [{ requestTimeout: -1 }, 'requestTimeout'],
+      [{ requestTimeout: Number.NaN }, 'requestTimeout'],
+      [{ requestTimeout: Number.POSITIVE_INFINITY }, 'requestTimeout'],
+    ];
+    for (const [options, message] of cases) {
       expect(() => new AlsoAskedClient('aa-sandbox-unit0000', options)).toThrow(ConfigurationError);
+      expect(() => new AlsoAskedClient('aa-sandbox-unit0000', options)).toThrow(message);
     }
     expect(
       () => new AlsoAskedClient('aa-sandbox-unit0000', { maxRetries: 0, maxRetryWait: 0 }),
@@ -192,26 +239,10 @@ describe('configuration', () => {
     });
 
     it('does not read ALSOASKED_BASE_URL when baseUrl is passed', () => {
-      let baseUrlRead = false;
-      vi.stubGlobal('process', {
-        env: new Proxy(
-          { ALSOASKED_API_KEY: 'aa-sandbox-env0000000000000000' },
-          {
-            get(target, property): unknown {
-              if (property === 'ALSOASKED_BASE_URL') {
-                baseUrlRead = true;
-              }
-              return Reflect.get(target, property);
-            },
-          },
-        ),
-      });
-      try {
-        expect(() => AlsoAskedClient.fromEnv({ baseUrl: 'http://127.0.0.1:1/v1.1' })).not.toThrow();
-        expect(baseUrlRead).toBe(false);
-      } finally {
-        vi.unstubAllGlobals();
-      }
+      vi.stubEnv('ALSOASKED_API_KEY', 'aa-sandbox-env0000000000000000');
+      // Plain http to a non-loopback host would fail construction if `fromEnv` read this variable.
+      vi.stubEnv('ALSOASKED_BASE_URL', 'http://api.example.test/v1.1');
+      expect(() => AlsoAskedClient.fromEnv({ baseUrl: 'http://127.0.0.1:1/v1.1' })).not.toThrow();
     });
   });
 
