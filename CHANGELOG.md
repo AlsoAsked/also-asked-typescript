@@ -6,6 +6,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-18
+
+### Fixed
+
+- The packaging check now loads the packed tarball from its own directory instead of resolving the workspace package.
+
 ## [2.0.0] - 2026-12-17
 
 ### Added
