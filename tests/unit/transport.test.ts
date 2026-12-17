@@ -451,6 +451,8 @@ describe('over a real socket', () => {
   let hits = 0;
   // The next account request is answered 503 once, so a retry has something to recover from.
   let failNextAccount = false;
+  // The next account request sends headers at once and its body after the client's timeout.
+  let slowBodyNext = false;
 
   beforeAll(async () => {
     server = await listen((request, response) => {
@@ -459,6 +461,15 @@ describe('over a real socket', () => {
         setTimeout(() => {
           response.end('{}');
         }, 1000);
+        return;
+      }
+      if (request.url === '/v1.1/account' && slowBodyNext) {
+        slowBodyNext = false;
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.flushHeaders();
+        setTimeout(() => {
+          response.end(JSON.stringify(ACCOUNT));
+        }, 300);
         return;
       }
       if (request.url === '/v1.1/account' && failNextAccount) {
@@ -476,6 +487,7 @@ describe('over a real socket', () => {
   beforeEach(() => {
     hits = 0;
     failNextAccount = false;
+    slowBodyNext = false;
   });
 
   afterAll(async () => {
@@ -509,6 +521,16 @@ describe('over a real socket', () => {
       maxRetries: 0,
     });
     await expect(client.getSearch('slow')).rejects.toBeInstanceOf(APITimeoutError);
+  });
+
+  it('times out with the real timer while the body is arriving', async () => {
+    slowBodyNext = true;
+    const client = new AlsoAskedClient('aa-sandbox-real00000000000000', {
+      baseUrl: base,
+      requestTimeout: 100,
+      maxRetries: 0,
+    });
+    await expect(client.getAccount()).rejects.toBeInstanceOf(APITimeoutError);
   });
 
   it('sleeps on the real clock and honours a signal', async () => {

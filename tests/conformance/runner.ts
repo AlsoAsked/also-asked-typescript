@@ -542,6 +542,7 @@ function buildClient(
   placeholders: Readonly<Record<string, string>>,
   seams: Seams,
   base: FetchLike | undefined,
+  logger?: { called: boolean },
 ): AlsoAskedClient {
   const spec: Json = scenario.client ?? {};
   const key = apiKeyOf(scenario);
@@ -593,6 +594,9 @@ function buildClient(
   }
   if (spec.seams?.logger === 'throwing' || given['logger'] === 'throwing') {
     options['logger'] = (): void => {
+      if (logger !== undefined) {
+        logger.called = true;
+      }
       throw new Error('the conformance logger throws');
     };
   }
@@ -732,6 +736,7 @@ interface Setup {
   readonly passName: string;
   readonly socket: boolean;
   readonly keySeam: KeySeam;
+  readonly logger: { called: boolean };
   readonly baseUrl: string;
   readonly seams: Seams;
   /** The in-process fetch, once built; the attempt observer reads it to tell the server each attempt's timeout. */
@@ -780,6 +785,7 @@ async function openSetup(
     }
   }
   const keySeam = new KeySeam(scenario.keys as string[] | undefined);
+  const logger = { called: false };
   const inprocessBase =
     placeholders['$mockBaseUrl'] ?? IN_PROCESS_PLACEHOLDERS['$mockBaseUrl'] ?? '';
   const baseUrl = replacePlaceholders(
@@ -817,6 +823,7 @@ async function openSetup(
     passName: socket ? 'socket' : 'in-process',
     socket,
     keySeam,
+    logger,
     baseUrl,
     seams,
     attempt,
@@ -929,7 +936,7 @@ export async function observeScenario(
     setup.attempt.fake = new InProcessFetch(scenario, setup.clock, basePathOf(setup.baseUrl));
   }
   const { fake } = setup.attempt;
-  const client = buildClient(scenario, placeholders, seams, fake?.fetch);
+  const client = buildClient(scenario, placeholders, seams, fake?.fetch, setup.logger);
   const played = await withProcessEnv(otherEnvironment(scenario, placeholders), () =>
     playSteps(setup, client),
   );
@@ -947,6 +954,9 @@ export async function observeScenario(
     realTime: played.realSeconds,
     keysAsked: setup.keySeam.asked,
   };
+  if (expected.loggerCalled !== undefined) {
+    observation.loggerCalled = setup.logger.called;
+  }
   if (construct !== undefined) {
     observation.construct = construct;
   }

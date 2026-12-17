@@ -6,6 +6,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-17
+
 ### Added
 
 - `logger` takes human-readable request diagnostics with delays in whole milliseconds; it never receives the API key,
@@ -48,8 +50,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
   call `waitForSearch` instead, so you don't pay for a second search.
 - **Breaking:** Unknown option names passed to the client, a call or `verifyWebhook` now raise an error instead of
   being ignored; `startSearch` rejects `waitTimeout`.
-- **Breaking:** The constructor refuses more invalid base URLs, such as a `/v1` path or plain `http` to a remote host,
-  and runtime options of the wrong type raise `ConfigurationError`.
+- **Breaking:** The constructor refuses more invalid base URLs, such as a `/v1` last segment, and runtime options of
+  the wrong type raise `ConfigurationError`.
+- **Breaking:** A `2xx` or signed webhook body that starts with a UTF-8 byte order mark is now refused instead of
+  accepted.
 
 ### Changed
 
