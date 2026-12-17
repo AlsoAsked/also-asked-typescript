@@ -17,7 +17,8 @@ export class WebhookVerificationError extends AlsoAskedError {
 }
 
 /**
- * An authentic webhook body that is empty, not a JSON object, or undecodable; answer it with a 2xx and log it.
+ * An authentic webhook body that is empty, not a JSON object, undecodable, or came through API v1; answer it with a
+ * 2xx and log it.
  *
  * @public
  */

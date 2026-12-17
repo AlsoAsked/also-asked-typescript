@@ -430,9 +430,6 @@ export class RequestErrors {
     if (pending !== null) {
       return this.outcomeUnknown(exchange, pending, reply, this.#lastAttemptError(exchange));
     }
-    if (reply?.status === 429) {
-      return this.errorFor(reply, exchange);
-    }
     const identity = this.#scrubIdentity(exchange.identity());
     const shownMeta = this.#scrubMeta(meta);
     return makeError(

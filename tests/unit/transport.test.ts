@@ -174,7 +174,7 @@ describe('responses', () => {
     await expect(client.deleteSearch(SEARCH.id)).resolves.toBeDefined();
   });
 
-  it('treats rate-limit and credits headers beyond what every language holds as missing', async () => {
+  it('reads rate-limit and credit headers as JavaScript numbers and drops an unrepresentable reset', async () => {
     const { client } = scripted([
       {
         body: ACCOUNT,
@@ -188,19 +188,19 @@ describe('responses', () => {
       {
         body: ACCOUNT,
         headers: {
-          'x-alsoasked-credits': '9007199254740991',
+          'x-alsoasked-credits': '9'.repeat(400),
           'x-ratelimit-limit': '200',
           'x-ratelimit-remaining': '199',
-          'x-ratelimit-reset': '253402300799',
+          'x-ratelimit-reset': '99999999999999999999',
         },
       },
     ]);
     const beyond = await client.getAccount();
-    expect(beyond.meta.credits).toBeUndefined();
-    expect(beyond.meta.rateLimit).toBeUndefined();
-    const edge = await client.getAccount();
-    expect(edge.meta.credits).toBe(Number.MAX_SAFE_INTEGER);
-    expect(edge.meta.rateLimit?.resetAt.toISOString()).toBe('9999-12-31T23:59:59.000Z');
+    expect(beyond.meta.credits).toBe(9007199254740992);
+    expect(beyond.meta.rateLimit?.resetAt.getTime()).toBe(253402300800000);
+    const invalid = await client.getAccount();
+    expect(invalid.meta.credits).toBeUndefined();
+    expect(invalid.meta.rateLimit).toBeUndefined();
   });
 
   it('gives an unknown-endpoint error the API message with no advice of its own', async () => {

@@ -317,13 +317,13 @@ export interface FieldError {
  * @public
  */
 export interface WebhookEvent {
-  /** The event ID, the same on every retry of a delivery; `null` for a v1 body. */
-  readonly eventId: string | null;
-  /** The body's format, derived from whether it has an `event_id`. */
+  /** The event ID, the same on every retry of a delivery. */
+  readonly eventId: string;
+  /** The body's format, always `v1.1`. */
   readonly format: WebhookFormat;
-  /** The signed body's `event_type`, or `null` for a v1 body; branch on `search.status` instead. */
+  /** The signed body's `event_type`, or `null` when absent; branch on `search.status` instead. */
   readonly type: WebhookEventType | null;
-  /** The signed body's `environment`, or `null` for a v1 body; ignore events from the other environment. */
+  /** The signed body's `environment`, or `null` when absent; ignore events from the other environment. */
   readonly environment: Environment | null;
   /** The search, the same type `getSearch` returns, with `meta` set to `null`. */
   readonly search: Search;

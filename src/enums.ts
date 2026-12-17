@@ -126,8 +126,6 @@ export type PlanType = (typeof PlanType)[keyof typeof PlanType] | (string & {});
  * @public
  */
 export const WebhookFormat = {
-  /** `v1`: a body from an API v1 search, parsed best-effort. */
-  V1: 'v1',
   /** `v1.1`: a body with `event_id`, `event_type` and `environment`. */
   V1_1: 'v1.1',
 } as const;

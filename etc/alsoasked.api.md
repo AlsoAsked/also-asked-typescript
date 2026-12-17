@@ -685,7 +685,7 @@ export class WebhookBodyTooLargeError extends AlsoAskedError {
 // @public
 export interface WebhookEvent {
     readonly environment: Environment | null;
-    readonly eventId: string | null;
+    readonly eventId: string;
     readonly format: WebhookFormat;
     readonly search: Search;
     readonly type: WebhookEventType | null;
@@ -704,7 +704,6 @@ export type WebhookEventType = (typeof WebhookEventType)[keyof typeof WebhookEve
 
 // @public
 export const WebhookFormat: {
-    readonly V1: "v1";
     readonly V1_1: "v1.1";
 };
 

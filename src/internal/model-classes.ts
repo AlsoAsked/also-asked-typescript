@@ -247,7 +247,7 @@ export class AccountModel implements Account {
 
 /** A verified webhook event. */
 export class WebhookEventModel implements WebhookEvent {
-  readonly eventId: string | null;
+  readonly eventId: string;
   readonly format: WebhookFormat;
   readonly type: WebhookEventType | null;
   readonly environment: Environment | null;

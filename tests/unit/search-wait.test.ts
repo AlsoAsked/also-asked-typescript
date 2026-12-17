@@ -5,7 +5,6 @@ import {
   APITimeoutError,
   InvalidArgumentError,
   NotFoundError,
-  RateLimitError,
   SearchDeletedError,
   SearchOutcomeUnknownError,
   SearchWaitTimeoutError,
@@ -178,7 +177,7 @@ describe('limits on time', () => {
       },
     ]);
     await expect(client.performSearch('x', { waitTimeout: 5000 })).rejects.toBeInstanceOf(
-      RateLimitError,
+      APITimeoutError,
     );
   });
 
@@ -223,7 +222,7 @@ describe('limits on time', () => {
       }),
     );
     await expect(client.performSearch('x', { waitTimeout: 10_502 })).rejects.toBeInstanceOf(
-      RateLimitError,
+      APITimeoutError,
     );
     expect(requests).toHaveLength(1);
   });
@@ -320,61 +319,13 @@ describe('limits on time', () => {
 });
 
 describe('cancellation', () => {
-  it('rethrows the abort while it confirms a delete', async () => {
-    const controller = new AbortController();
-    const { client } = scripted([
+  it('accepts a typed not_found after an earlier 5xx without a confirming GET', async () => {
+    const { client, requests } = scripted([
       { status: 500, body: { status: 'internal_server', message: 'x' } },
       { status: 404, body: { status: 'not_found', message: 'gone' } },
-      {
-        before: () => {
-          controller.abort();
-        },
-        body: { ...SEARCH, deleted: true },
-      },
-    ]);
-    await expect(
-      client.deleteSearch(SEARCH.id, { signal: controller.signal }),
-    ).rejects.toMatchObject({
-      name: 'AbortError',
-    });
-  });
-
-  it('accepts a delete confirmed by a GET', async () => {
-    const { client } = scripted([
-      { status: 500, body: { status: 'internal_server', message: 'x' } },
-      { status: 404, body: { status: 'not_found', message: 'gone' } },
-      { body: { ...SEARCH, deleted: true } },
     ]);
     await expect(client.deleteSearch(SEARCH.id)).resolves.toMatchObject({ replayed: false });
-  });
-
-  it('retries the confirming GET like any GET, within its own maxRetries', async () => {
-    const lost = { status: 500, body: { status: 'internal_server', message: 'x' } };
-    const gone = { status: 404, body: { status: 'not_found', message: 'gone' } };
-    const retried = scripted(
-      [lost, gone, { fault: 'reset' }, lost, { body: { ...SEARCH, deleted: true } }],
-      { maxRetries: 2 },
-    );
-    await expect(retried.client.deleteSearch(SEARCH.id)).resolves.toMatchObject({
-      replayed: false,
-    });
-    expect(retried.requests.map((request) => request.init?.method)).toEqual([
-      'DELETE',
-      'DELETE',
-      'GET',
-      'GET',
-      'GET',
-    ]);
-    const spent = scripted([lost, gone, { fault: 'reset' }, { fault: 'reset' }, lost], {
-      maxRetries: 1,
-    });
-    await expect(spent.client.deleteSearch(SEARCH.id)).rejects.toBeInstanceOf(NotFoundError);
-    expect(spent.requests.map((request) => request.init?.method)).toEqual([
-      'DELETE',
-      'DELETE',
-      'GET',
-      'GET',
-    ]);
+    expect(requests.map((request) => request.init?.method)).toEqual(['DELETE', 'DELETE']);
   });
 });
 
@@ -492,21 +443,24 @@ describe('a retried delete', () => {
     headers: { 'retry-after': '1' },
   };
 
-  it('confirms the deletion whichever order the failures came in', async () => {
+  it('counts a typed not_found after an earlier reset or 5xx as success, with no confirming GET', async () => {
     const server = { status: 500, body: { status: 'internal_server', message: 'x' } };
     for (const failures of [
+      [{ fault: 'reset' as const }],
       [{ fault: 'reset' as const }, limited],
       [limited, { fault: 'reset' as const }],
+      [server],
       [server, limited],
       [limited, server],
     ]) {
-      const { client, requests } = scripted([
-        ...failures,
-        gone,
-        { body: { ...SEARCH, deleted: true } },
-      ]);
+      const { client, requests } = scripted([...failures, gone]);
       await expect(client.deleteSearch(SEARCH.id)).resolves.toMatchObject({ replayed: false });
-      expect(requests.at(-1)?.init?.method).toBe('GET');
+      expect(requests.every((request) => request.init?.method === 'DELETE')).toBe(true);
+      expect(requests.at(-1)?.init?.method).toBe('DELETE');
+    }
+    for (const steps of [[gone], [limited, gone]]) {
+      const { client } = scripted(steps);
+      await expect(client.deleteSearch(SEARCH.id)).rejects.toBeInstanceOf(NotFoundError);
     }
   });
 });

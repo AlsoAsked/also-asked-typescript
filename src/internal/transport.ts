@@ -6,6 +6,9 @@ import { isRecord } from './guards.ts';
 import { isDecodedEncoding, Reply } from './reply.ts';
 import { raceAbort, type Seams } from './seams.ts';
 
+/** The largest delay `AbortSignal.timeout` takes on Node; a longer timeout waits this long. */
+const MAX_ABORT_TIMEOUT = 2 ** 31 - 1;
+
 function isResponse(value: unknown): value is Response {
   if (!isRecord(value)) {
     return false;
@@ -68,6 +71,10 @@ function endsBeforeJsonDoes(body: Uint8Array): boolean {
   return true;
 }
 
+function isTimeoutError(error: unknown): boolean {
+  return isRecord(error) && error['name'] === 'TimeoutError';
+}
+
 /** The reason an attempt's own timer aborted it: the time to headers or the body inactivity limit passed. */
 class AttemptTimeout extends Error {
   constructor() {
@@ -103,7 +110,7 @@ export type Sent = AttemptFacts &
 /** An attempt that got no whole response. */
 export type FailedSent = Exclude<Sent, { readonly kind: 'whole' }>;
 
-/** Sends one attempt of a request over a `fetch` and reads its whole body, under the attempt's own timers. */
+/** Sends one attempt of a request over a `fetch` and reads its whole body under the stack's and read timers. */
 export class Transport {
   readonly #config: ClientConfig;
   readonly #seams: Seams;
@@ -127,14 +134,13 @@ export class Transport {
       `request ${spec.method} ${spec.path} attempt ${String(exchange.attemptNumber)} (timeout ${String(timeout)} ms)`,
     );
     this.#seams.onAttempt?.(timeout);
+    const timeoutSignal = AbortSignal.timeout(Math.min(timeout, MAX_ABORT_TIMEOUT));
     const controller = new AbortController();
-    const signal =
-      spec.signal === undefined
-        ? controller.signal
-        : AbortSignal.any([spec.signal, controller.signal]);
-    const cancelHeaderTimer = this.#seams.setTimer(timeout, () => {
-      controller.abort(new AttemptTimeout());
-    });
+    const signal = AbortSignal.any([
+      timeoutSignal,
+      controller.signal,
+      ...(spec.signal === undefined ? [] : [spec.signal]),
+    ]);
     let received: unknown;
     try {
       const send = this.#config.httpClient ?? fetch;
@@ -149,9 +155,7 @@ export class Transport {
         signal,
       );
     } catch (error) {
-      return this.#failedAttempt(exchange, error, facts, null, controller);
-    } finally {
-      cancelHeaderTimer();
+      return this.#failedAttempt(exchange, error, facts, null, controller, timeoutSignal);
     }
     if (!isResponse(received)) {
       return { kind: 'none', error: new InvalidResponseError(), timedOut: false, ...facts };
@@ -161,7 +165,7 @@ export class Transport {
       const reply = await this.#readReply(exchange, response, signal, controller);
       return { kind: 'whole', reply, ...facts };
     } catch (error) {
-      return this.#failedAttempt(exchange, error, facts, response, controller);
+      return this.#failedAttempt(exchange, error, facts, response, controller, timeoutSignal);
     }
   }
 
@@ -211,13 +215,17 @@ export class Transport {
     facts: AttemptFacts,
     response: Response | null,
     controller: AbortController,
+    timeoutSignal: AbortSignal,
   ): FailedSent {
     const { signal } = exchange.spec;
     signal?.throwIfAborted();
     // The controller's reason, not the thrown error: an injected `fetch` may reject with its own abort error.
     const failure: Failure = {
       error,
-      timedOut: controller.signal.reason instanceof AttemptTimeout,
+      timedOut:
+        controller.signal.reason instanceof AttemptTimeout ||
+        timeoutSignal.aborted ||
+        isTimeoutError(error),
     };
     if (response === null) {
       return { kind: 'none', ...failure, ...facts };

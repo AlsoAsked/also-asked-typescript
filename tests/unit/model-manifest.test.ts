@@ -144,7 +144,7 @@ const DEFAULT_MODELS: Readonly<Record<string, object | undefined>> = {
   Result: resultDefaults,
   Account: decodeAccount({ id: 'id' }, META),
   FieldError: decodeFieldErrors([{}])[0],
-  WebhookEvent: decodeWebhook(new TextEncoder().encode('{"id":"id"}')),
+  WebhookEvent: decodeWebhook(new TextEncoder().encode('{"event_id":"id","id":"id"}')),
 };
 
 function expectedMissing(missing: unknown): unknown {
@@ -163,7 +163,7 @@ function manifestDefaultExpectations(
 ): DefaultExpectation[] {
   const expectations: DefaultExpectation[] = [];
   for (const field of manifest.models[modelName]?.fields ?? []) {
-    if (field.missing === 'error') {
+    if (field.missing === 'error' || field.missing === 'malformed') {
       continue;
     }
     if (modelName === 'WebhookEvent' && field.concept === 'search') {
@@ -185,10 +185,7 @@ function manifestDefaultExpectations(
       }
       continue;
     }
-    const expected =
-      modelName === 'WebhookEvent' && field.concept === 'format'
-        ? 'v1'
-        : expectedMissing(field.missing);
+    const expected = expectedMissing(field.missing);
     expectations.push({
       label: `${modelName}.${field.concept}`,
       actual: actual[field.concept],

@@ -202,8 +202,6 @@ export interface RequestSpec {
   readonly firstAttemptUnbounded: boolean;
   /** The search POST or poll this request is, or null for any other request. */
   readonly search: SearchCall | null;
-  /** The search a DELETE removes, which a retried DELETE confirms with one GET. */
-  readonly deleteSearchId: string | null;
 }
 
 /** The fields of a spec a caller sets; the rest take their defaults. */
@@ -232,7 +230,6 @@ export function requestSpec(
     waitBound: null,
     firstAttemptUnbounded: false,
     search: null,
-    deleteSearchId: null,
     ...defaults,
     ...input,
   };

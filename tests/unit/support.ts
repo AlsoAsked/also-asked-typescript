@@ -73,6 +73,7 @@ export function scripted(
   const requests: { url: string; init: RequestInit | undefined }[] = [];
   const keys: string[] = [];
   let next = 0;
+  let attemptTimeout = Number.POSITIVE_INFINITY;
   const fetchStep = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     await Promise.resolve();
     requests.push({ url: String(input), init });
@@ -82,6 +83,10 @@ export function scripted(
       throw new Error('no step');
     }
     step.before?.();
+    if ((step.delay ?? 0) >= attemptTimeout) {
+      clock.advance(attemptTimeout);
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }
     clock.advance(step.delay ?? 0, init?.signal ?? undefined);
     if (init?.signal?.aborted === true) {
       throw init.signal.reason as Error;
@@ -138,9 +143,20 @@ export function scripted(
       keys.push(key);
       return key;
     },
+    onAttempt: (ms) => {
+      attemptTimeout = ms;
+    },
   };
+  const overrides = seamOverrides?.(clock) ?? {};
   const client = withSeams(
-    { ...seams, ...seamOverrides?.(clock) },
+    {
+      ...seams,
+      ...overrides,
+      onAttempt: (ms) => {
+        attemptTimeout = ms;
+        overrides.onAttempt?.(ms);
+      },
+    },
     () => new AlsoAskedClient(SANDBOX_KEY, { httpClient: fetchStep, ...options }),
   );
   return { client, clock, requests, keys };

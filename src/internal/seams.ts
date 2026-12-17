@@ -21,8 +21,8 @@ export interface Seams {
   newKey(): string;
   /** The longest gap without body bytes, in milliseconds. */
   bodyInactivityLimit: number;
-  /** Called with each attempt's time-to-headers limit, in milliseconds, before it is sent. */
-  onAttempt: ((timeToHeaders: number) => void) | undefined;
+  /** Called with each attempt's timeout, in milliseconds, before it is sent. */
+  onAttempt: ((timeout: number) => void) | undefined;
   /** Called once with the configuration a client resolved, when it is constructed. */
   observeConfig: ((config: ClientConfig) => void) | undefined;
 }

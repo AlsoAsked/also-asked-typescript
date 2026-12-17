@@ -2,24 +2,8 @@ import type { RateLimit, ResponseMeta } from '../models.ts';
 import { type TypedBody, typedBody } from './decode.ts';
 
 const DIGITS = /^[0-9]+$/u;
-const IMF_FIXDATE =
-  /^(?<weekday>Mon|Tue|Wed|Thu|Fri|Sat|Sun), (?<day>[0-9]{2}) (?<month>Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?<year>[0-9]{4}) (?<hour>[0-9]{2}):(?<minute>[0-9]{2}):(?<second>[0-9]{2}) GMT$/u;
+const MONTH_NAME = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/iu;
 const LEADING_ZEROS = /^0+/u;
-const WEEKDAYS: readonly string[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS: readonly string[] = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
 const MILLISECONDS_PER_SECOND = 1000;
 /** The longest `Retry-After` delay the SDK uses or reports: 365 days, in seconds (CONTRACT.md, "Rate limits"). */
 const MAX_RETRY_AFTER_SECONDS = 31_536_000;
@@ -126,41 +110,13 @@ function usableIdentifier(value: string | null): string | null {
   return value === null || value === '' || value.includes(',') ? null : value;
 }
 
-/**
- * Parses an IMF-fixdate strictly: the exact form, a date and time that exist, and the weekday of that date.
- *
- * @param value - The header's value.
- * @returns Milliseconds since the epoch, or null for anything else (an obsolete form, 31 Feb, a wrong weekday).
- */
-function parseImfFixdate(value: string): number | null {
-  const parts = IMF_FIXDATE.exec(value)?.groups;
-  if (parts === undefined) {
+/** Parses an HTTP-date with the standard date parser, accepting the forms RFC 9110 requires. */
+function parseHttpDate(value: string): number | null {
+  if (!MONTH_NAME.test(value)) {
     return null;
   }
-  const weekday = parts['weekday'];
-  const [dayNumber = 0, yearNumber = 0, hours = 0, minutes = 0, seconds = 0] = [
-    parts['day'],
-    parts['year'],
-    parts['hour'],
-    parts['minute'],
-    parts['second'],
-  ].map(Number);
-  const monthIndex = MONTHS.indexOf(parts['month'] ?? '');
-  if (yearNumber < 1 || hours > 23 || minutes > 59 || seconds > 59) {
-    return null;
-  }
-  const date = new Date(0);
-  date.setUTCFullYear(yearNumber, monthIndex, dayNumber);
-  date.setUTCHours(hours, minutes, seconds, 0);
-  if (
-    date.getUTCFullYear() !== yearNumber ||
-    date.getUTCMonth() !== monthIndex ||
-    date.getUTCDate() !== dayNumber ||
-    WEEKDAYS[date.getUTCDay()] !== weekday
-  ) {
-    return null;
-  }
-  return date.getTime();
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? null : time;
 }
 
 /** Clamps a delay to 0 … 365 days, in milliseconds. */
@@ -169,11 +125,11 @@ function clampDelay(milliseconds: number): number {
 }
 
 /**
- * Parses `Retry-After` as delta-seconds or an IMF-fixdate measured against the response's `Date`, and clamps it to
+ * Parses `Retry-After` as delta-seconds or an HTTP-date measured against the response's `Date`, and clamps it to
  * 0 … 365 days (CONTRACT.md, "Rate limits").
  *
  * @param reply - The response.
- * @param now - The local wall clock, in milliseconds, used when the response has no valid IMF-fixdate `Date`.
+ * @param now - The local wall clock, in milliseconds, used when the response has no valid `Date`.
  * @returns The wait in milliseconds, or null when the header is missing or unusable.
  */
 export function parseRetryAfter(reply: Reply, now: number): number | null {
@@ -188,31 +144,25 @@ export function parseRetryAfter(reply: Reply, now: number): number | null {
       ? clampDelay(Number.POSITIVE_INFINITY)
       : clampDelay(Number(digits) * MILLISECONDS_PER_SECOND);
   }
-  const retryAt = parseImfFixdate(value);
+  const retryAt = parseHttpDate(value);
   if (retryAt === null) {
     return null;
   }
-  // A `Date` that isn't a valid IMF-fixdate counts as absent: the local clock measures the wait.
+  // A `Date` the parser rejects counts as absent: the local clock measures the wait.
   const dateHeader = reply.header('Date');
-  const date = dateHeader === null ? null : parseImfFixdate(dateHeader);
+  const date = dateHeader === null ? null : parseHttpDate(dateHeader);
   return clampDelay(retryAt - (date ?? now));
 }
 
-/** Reads a header that must be digits and no larger than `max`; anything else counts as missing. */
-function integerHeader(reply: Reply, name: string, max: number): number | null {
+/** Reads a header that must be digits and finite as a JavaScript number; anything else counts as missing. */
+function integerHeader(reply: Reply, name: string): number | null {
   const value = reply.header(name);
   if (value === null || !DIGITS.test(value)) {
     return null;
   }
   const number = Number(value);
-  return number <= max ? number : null;
+  return Number.isFinite(number) ? number : null;
 }
-
-/** 2^53 - 1, the largest integer every language holds exactly. */
-const MAX_COUNT = Number.MAX_SAFE_INTEGER;
-
-/** 9999-12-31T23:59:59Z in seconds, the last date every language formats. */
-const MAX_RESET = 253_402_300_799;
 
 /**
  * Builds the response metadata from the headers; unlike the body's fields, a missing header is left out of the
@@ -230,13 +180,16 @@ export function responseMeta(
 ): ResponseMeta {
   const requestId = reply.identifier('X-Request-Id');
   const rayId = reply.identifier('CF-Ray');
-  const credits = integerHeader(reply, 'X-AlsoAsked-Credits', MAX_COUNT);
-  const limit = integerHeader(reply, 'X-RateLimit-Limit', MAX_COUNT);
-  const remaining = integerHeader(reply, 'X-RateLimit-Remaining', MAX_COUNT);
-  const reset = integerHeader(reply, 'X-RateLimit-Reset', MAX_RESET);
+  const credits = integerHeader(reply, 'X-AlsoAsked-Credits');
+  const limit = integerHeader(reply, 'X-RateLimit-Limit');
+  const remaining = integerHeader(reply, 'X-RateLimit-Remaining');
+  const reset = integerHeader(reply, 'X-RateLimit-Reset');
   let rateLimit: RateLimit | null = null;
   if (limit !== null && remaining !== null && reset !== null) {
-    rateLimit = { limit, remaining, resetAt: new Date(reset * 1000) };
+    const resetAt = new Date(reset * 1000);
+    if (!Number.isNaN(resetAt.getTime())) {
+      rateLimit = { limit, remaining, resetAt };
+    }
   }
   return {
     ...(requestId === null ? {} : { requestId }),

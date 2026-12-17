@@ -332,7 +332,7 @@ export class AlsoAskedClient {
       readonly signal?: AbortSignal | undefined;
       /** The limit for each attempt of this call, in milliseconds; the client's `requestTimeout` when unset. */
       readonly requestTimeout?: number | undefined;
-      /** Retries of each request of this call, including its confirming GET; the client's `maxRetries` when unset. */
+      /** Retries of each request of this call; the client's `maxRetries` when unset. */
       readonly maxRetries?: number | undefined;
       /** The longest 429 `Retry-After` this call sleeps through, in milliseconds; the client's `maxRetryWait` when unset. */
       readonly maxRetryWait?: number | undefined;
@@ -345,7 +345,6 @@ export class AlsoAskedClient {
       {
         method: 'DELETE',
         path: `/search/${encodeURIComponent(valid)}`,
-        deleteSearchId: valid,
         signal: options?.signal,
       },
       limits,

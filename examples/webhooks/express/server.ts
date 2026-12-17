@@ -5,7 +5,6 @@
 //    depth 3), and `express.raw()` answers a body over its limit, 100kb by default, with a 413 before the handler runs.
 // 2. Register this route before a global `app.use(express.json())`. A JSON parser that runs first leaves no raw bytes
 //    to verify and applies its own limit; registered first, the route answers and the global parser never sees it.
-// 3. Record the ID of each search you start (`ourSearches` here), so the handler can accept a version 1 body for it.
 // snippet:start webhook_express helper.verifyWebhook prop.environment
 
 import process from 'node:process';
@@ -19,7 +18,6 @@ import express from 'express';
 
 const client = AlsoAskedClient.fromEnv();
 const signingKey = process.env['ALSOASKED_WEBHOOK_SIGNING_KEY'] ?? '';
-const ourSearches = new Set<string>(); // IDs of the searches this app started, for v1 bodies.
 const queue: string[] = []; // Stands in for your job queue.
 
 const app = express();
@@ -30,9 +28,7 @@ app.post(
   async (request, response) => {
     try {
       const event = await verifyWebhook(request.body, request.headers, signingKey);
-      // A v1 body has no environment: accept it only for a search this app made.
-      const ours = event.environment === client.environment;
-      if (ours || (event.environment === null && ourSearches.has(event.search.id))) {
+      if (event.environment === client.environment) {
         queue.push(event.search.id); // Queue the search ID, never the raw request.
         console.log(`Queued search ${event.search.id}`);
       }

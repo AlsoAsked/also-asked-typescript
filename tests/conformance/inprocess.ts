@@ -270,19 +270,32 @@ export class InProcessFetch {
     const expected: Json = exchange.request;
     const fault: string | undefined = reply.fault;
     if (fault === 'timeout') {
-      const limit = expected.timeToHeaders === undefined ? 60 : Number(expected.timeToHeaders);
-      this.#clock.advance(limit * 1000, signal);
+      const limit =
+        this.timeToHeaders === null
+          ? expected.timeToHeaders === undefined
+            ? 60_000
+            : Number(expected.timeToHeaders) * 1000
+          : this.timeToHeaders;
+      this.#clock.advance(limit, signal);
       if (signal?.aborted === true) {
         throw signal.reason as Error;
       }
-      throw new TypeError('fetch failed', { cause: new Error('scripted timeout') });
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     }
     if (fault === 'reset-before-write' || fault === 'reset-after-write') {
       throw new TypeError('fetch failed', { cause: new Error('scripted reset') });
     }
     const delay = Number(reply.delayHeaders ?? 0);
     if (delay > 0) {
-      this.#clock.advance(delay * 1000, signal);
+      const delayMs = delay * 1000;
+      if (this.timeToHeaders !== null && delayMs >= this.timeToHeaders) {
+        this.#clock.advance(this.timeToHeaders, signal);
+        if (signal?.aborted === true) {
+          throw signal.reason as Error;
+        }
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+      this.#clock.advance(delayMs, signal);
       if (signal?.aborted === true) {
         throw signal.reason as Error;
       }

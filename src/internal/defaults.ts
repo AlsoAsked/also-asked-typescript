@@ -18,6 +18,7 @@ export const BACKOFF_CAP = 8000;
 export const CONFLICT_MINIMUM_WAIT = 1000;
 export const CONFLICT_INTERVAL_CAP = 30_000;
 export const START_SEARCH_CONFLICT_BUDGET = 15_000;
+/** Time without body bytes before a body read fails; maps to the stack's read or idle timeout where it has one. */
 export const BODY_INACTIVITY_LIMIT = 30_000;
 export const SERVER_SYNCHRONOUS_WAIT = 90_000;
 export const ASYNC_FIRST_MARGIN = 10_000;

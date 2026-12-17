@@ -1,4 +1,4 @@
-import { Exchange, type Outcome, type RequestSpec, requestSpec } from './call.ts';
+import { Exchange, type Outcome, type RequestSpec } from './call.ts';
 import { type Action, type Bound, backoff, boundedDelay, classify } from './policy.ts';
 import type { Reply } from './reply.ts';
 import { metaOf, type RequestErrors } from './request-errors.ts';
@@ -97,7 +97,14 @@ export class RetryLoop {
   ): Promise<Step> {
     const { reply } = sent;
     const whole = sent.kind === 'whole';
-    if (whole && (await this.#confirmedDeleted(exchange, reply, sent.timeout))) {
+    if (
+      whole &&
+      exchange.spec.method === 'DELETE' &&
+      exchange.attemptNumber > 1 &&
+      exchange.sawUncertainFailure &&
+      reply.status === 404 &&
+      reply.typed.type === 'not_found'
+    ) {
       return this.#done(exchange, reply);
     }
     const action = this.#classify(exchange, reply);
@@ -203,49 +210,6 @@ export class RetryLoop {
     await this.#seams.sleep(sleep, spec.signal);
     if (cut) {
       throw this.#errors.deadline(exchange, sent.kind === 'partial' ? sent.reply : null);
-    }
-  }
-
-  /** After a retried DELETE's typed `not_found`, confirms the deletion with one GET. */
-  async #confirmedDeleted(
-    exchange: Exchange,
-    reply: Reply,
-    requestTimeout: number,
-  ): Promise<boolean> {
-    const { spec } = exchange;
-    const searchId = spec.deleteSearchId;
-    if (
-      searchId === null ||
-      reply.status !== 404 ||
-      exchange.attemptNumber <= 1 ||
-      !exchange.sawUncertainFailure ||
-      reply.typed.type !== 'not_found'
-    ) {
-      return false;
-    }
-    try {
-      const { reply: confirmation } = await this.request(
-        requestSpec(
-          {
-            requestTimeout,
-            timeoutIsDefault: false,
-            maxRetries: spec.maxRetries,
-            maxRetryWait: spec.maxRetryWait,
-          },
-          {
-            method: 'GET',
-            path: `/search/${encodeURIComponent(searchId)}`,
-            signal: spec.signal,
-            waitBound: spec.waitBound,
-          },
-        ),
-      );
-      return confirmation.typed.object?.['deleted'] === true;
-    } catch (error) {
-      if (spec.signal?.aborted === true) {
-        throw error;
-      }
-      return false;
     }
   }
 

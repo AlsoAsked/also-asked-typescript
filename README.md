@@ -130,7 +130,6 @@ import express from 'express';
 
 const client = AlsoAskedClient.fromEnv();
 const signingKey = process.env['ALSOASKED_WEBHOOK_SIGNING_KEY'] ?? '';
-const ourSearches = new Set<string>(); // IDs of the searches this app started, for v1 bodies.
 const queue: string[] = []; // Stands in for your job queue.
 
 const app = express();
@@ -141,9 +140,7 @@ app.post(
   async (request, response) => {
     try {
       const event = await verifyWebhook(request.body, request.headers, signingKey);
-      // A v1 body has no environment: accept it only for a search this app made.
-      const ours = event.environment === client.environment;
-      if (ours || (event.environment === null && ourSearches.has(event.search.id))) {
+      if (event.environment === client.environment) {
         queue.push(event.search.id); // Queue the search ID, never the raw request.
         console.log(`Queued search ${event.search.id}`);
       }
@@ -166,7 +163,8 @@ app.listen(Number(process.env['PORT'] ?? 3000));
 - The signing key is `ALSOASKED_WEBHOOK_SIGNING_KEY`. Pass the raw body, verify inside the request handler, answer with
   a 2xx within 30 seconds, and do the work in a queued job.
 - One signing key signs live and sandbox events, so the handler ignores events from the other environment. An event
-  can be delivered more than once: deduplicate on `event.eventId` and check `isComplete` on the search you fetch.
+  can be delivered more than once: deduplicate on `event.eventId` and check `isComplete` on the search you fetch. A
+  body created through API v1 is refused as `WebhookMalformedBodyError`; this SDK decodes v1.1 bodies only.
 - An event carries the whole search, so a large search is a large request: about 250 MB for 1,000 terms at depth 3.
   `express.raw()` refuses a body over its `limit` (`100kb` by default) before your code runs. Raise it, as the handler
   does, or pass `notifyWebhooks: false` for large searches and collect them with `getSearch()`.
@@ -271,7 +269,7 @@ console.log(`Credits: ${account.credits}`);
 | Option | Default | What it does |
 |---|---|---|
 | `environment` | from the key | Insist on `Environment.SANDBOX` or `Environment.LIVE`; a key for the other one throws. Use it in tests. |
-| `requestTimeout` | 30,000, or 130,000 for `performSearch()` | How long to wait for each response. |
+| `requestTimeout` | 30,000, or 130,000 for `performSearch()` | How long each attempt may take, including reading the response body. |
 | `maxRetries` | 2 | Automatic retries. 0 turns them off. |
 | `maxRetryWait` | 60,000 | The longest rate-limit wait the SDK sleeps through before it throws instead. |
 | `httpClient` | the global `fetch` | Your own `fetch`, also accepted as `fetch`; pass only one of the two. Pass on the options it is called with: they turn redirects off, and a redirect would send your API key to another host. |

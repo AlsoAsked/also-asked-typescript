@@ -14,6 +14,14 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Changed
 
+- `requestTimeout` now covers each attempt through reading its body, as the runtime's `fetch` applies it.
+- `Retry-After` and `Date` accept the three HTTP-date forms, and rate-limit header numbers use JavaScript numbers.
+- Base URLs are parsed with the standard URL parser.
+- Webhook events are always `v1.1`; a body created through API v1 raises `WebhookMalformedBodyError`.
+- A bound or deadline gives `SearchWaitTimeoutError` while waiting on a known search, `SearchOutcomeUnknownError`
+  after an ambiguous search start, and `APITimeoutError` otherwise; a 429 sleep cut by a bound is an `APITimeoutError`.
+- A typed `not_found` on a retried `deleteSearch` after a lost response or 5xx counts as success without a confirming
+  `GET`.
 - The client refuses to run in a browser, where an API key must never be exposed.
 - Unknown option names passed to the client, a call or `verifyWebhook` now raise an error instead of being ignored.
 - An error from `performSearch` after the search was created is no longer retryable. Its message says to call
@@ -37,7 +45,6 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 - Every `429` is a `RateLimitError`, and a status of 600 or above is no longer retried as a server error.
 - After a lost response, `performSearch` and `startSearch` no longer read an unrelated error as proof that no search
   exists.
-- `deleteSearch` retries its confirming `GET`, so a brief server error no longer turns a deletion into `NotFoundError`.
 - `waitForSearch` with `waitTimeout: 0` now checks the search once instead of failing without a request.
 - Errors after a lost response keep the Ray ID, credits, rate limit and `Retry-After` of the last response.
 - Ray IDs from Cloudflare error bodies are recorded when the `CF-Ray` header is missing.

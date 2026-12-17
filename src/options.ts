@@ -16,16 +16,16 @@ export interface ClientOptions {
   readonly environment?: Environment | undefined;
   /**
    * The API's base URL, origin plus version path (for example `https://alsoaskedapi.com/v1.1`). Setting it turns
-   * off the inference from the key. Plain `http` is allowed only to a loopback host (`localhost`, `127.x.y.z` or
-   * `[::1]`, as written). It is never trimmed: whitespace or control characters anywhere, a path that ends in
-   * `/v1`, has an empty segment, a `.`/`..` segment (including percent-encoded forms) or a backslash, userinfo, a
-   * query, a fragment, a non-ASCII host, an empty port or a port outside 1 to 65535 is a `ConfigurationError`.
+   * off the inference from the key. It is parsed with the standard URL parser; one trailing slash is removed from
+   * its path. The scheme must be `https`, or `http` to a loopback host; userinfo, a query, a fragment, an empty path
+   * or a last path segment of `v1` is a `ConfigurationError`.
    */
   readonly baseUrl?: string | undefined;
   /**
-   * The limit for each attempt, in milliseconds, measured to the response headers; a finite number above zero.
-   * Default 130,000 ms for a synchronous `performSearch` and 30,000 ms for everything else. On Node a value above
-   * 300,000 ms needs an injected `fetch` with a custom undici Agent.
+   * The timeout for each attempt, in milliseconds, covering the request and the body read as the runtime's
+   * `fetch` applies it; a finite number above zero. Default 130,000 ms for a synchronous `performSearch` and
+   * 30,000 ms for everything else. On Node a value above 300,000 ms needs an injected `fetch` with a custom undici
+   * Agent.
    */
   readonly requestTimeout?: number | undefined;
   /** Retries after no response, a 5xx or a 429; a non-negative integer, and `0` turns retries off. Default 2. */

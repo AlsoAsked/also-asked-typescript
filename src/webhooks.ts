@@ -173,9 +173,10 @@ async function verifyCheckedBytes(
   try {
     return decodeWebhook(rawBody);
   } catch (error) {
+    const detail = error instanceof Error && error.message !== '' ? ` ${error.message}` : '';
     throw makeError(
       WebhookMalformedBodyError,
-      "The webhook body is authentic but empty, not a JSON object or can't be decoded.",
+      `The webhook body is authentic but empty, not a JSON object or can't be decoded.${detail}`,
       {},
       error,
     );
