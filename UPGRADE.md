@@ -22,8 +22,8 @@ Use the `deleted` field instead of the removed `isDeleted` helpers on `Search` a
 `event_id`) raises `WebhookMalformedBodyError`. Update any `switch` on `event.format` and remove comparisons with
 `'v1'`.
 
-`WebhookEvent.eventId` is always a `string`; remove null checks and fallbacks. If you receive a v1 body from an old
-integration, verify it with the v1 API's handler and route it separately.
+`WebhookEvent.eventId` is always a `string`; remove null checks and fallbacks. Answer a v1 body with a 2xx and log it,
+so AlsoAsked doesn't keep retrying it.
 
 ## Timeouts and bodies
 
@@ -48,18 +48,18 @@ exceptions caught and dropped. An async logger is not awaited, and a rejection f
 
 Unknown client, call and webhook option names now raise an error instead of being ignored, and `startSearch` rejects
 `waitTimeout` (a started search has no wait bound). Check for misspelt options and remove `waitTimeout` from
-`startSearch` calls. Runtime options of the wrong type raise `ConfigurationError`, and more invalid base URLs are
-refused.
+`startSearch` calls. Runtime options of the wrong type raise `ConfigurationError`, and a base URL whose last path
+segment is `v1` is refused; use `/v1.1`. `waitTimeout` must be finite, so `Infinity` raises `InvalidArgumentError`;
+leave it unset to use the default, or pass a large finite number.
 
 ## Error and message changes
 
 - An error from `performSearch` after the search was created is no longer retryable; its message points to
   `waitForSearch`.
-- A bound or deadline raises `SearchWaitTimeoutError` for a known search, `SearchOutcomeUnknownError` after an
-  ambiguous start, and `APITimeoutError` otherwise; a 429 sleep cut by a bound is an `APITimeoutError`.
-- A typed `not_found` on a retried `deleteSearch` after a lost response or 5xx counts as success without a confirming
-  `GET`.
-- `Retry-After` seconds use the standard integer parser; an overflowing value is unparsable.
+- When the deadline or wait timeout cuts short the wait after a `429`, the call raises `APITimeoutError` instead of
+  `RateLimitError`. If you catch `RateLimitError` around calls with a deadline, catch `APITimeoutError` too.
+- A retried `deleteSearch` that gets `not_found` no longer sends a confirming `GET` before succeeding.
+- A `2xx` response or signed webhook body that starts with a UTF-8 byte order mark is refused.
 - Error messages name request IDs or the Ray ID without timestamps, and an out-of-window webhook is no longer called
   authentic.
 - `httpClient` and `fetch` accept any fetch-compatible function, so custom wrappers no longer need to imitate the
