@@ -16,7 +16,7 @@ const signingKey = process.env['ALSOASKED_WEBHOOK_SIGNING_KEY'] ?? '';
 const queue: string[] = []; // Stands in for your job queue.
 
 const app = new Hono();
-// Neither Hono nor `@hono/node-server` limits the body; `maxBodyBytes` (1 GiB by default) is the cap.
+// Neither Hono nor `@hono/node-server` limits the body; `maxBodyBytes` caps it at 32 MiB by default.
 app.post('/webhooks/alsoasked', async (context) => {
   try {
     const event = await verifyWebhook(context.req.raw, signingKey, { maxBodyBytes: 1_073_741_824 });

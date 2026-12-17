@@ -150,7 +150,7 @@ function checkHeaders(headers: unknown, now: () => number): CheckedHeaders {
   if (Math.abs(now() - Number(timestamp)) > WEBHOOK_TOLERANCE_SECONDS) {
     throw verificationError(
       WebhookVerificationReason.TIMESTAMP_OUTSIDE_TOLERANCE,
-      `The webhook is authentic but its timestamp is more than ${String(WEBHOOK_TOLERANCE_SECONDS)} seconds old or ahead.`,
+      `The webhook timestamp is more than ${String(WEBHOOK_TOLERANCE_SECONDS)} seconds old or ahead.`,
     );
   }
   return { timestamp, signature };
@@ -176,7 +176,7 @@ async function verifyCheckedBytes(
     const detail = error instanceof Error && error.message !== '' ? ` ${error.message}` : '';
     throw makeError(
       WebhookMalformedBodyError,
-      `The webhook body is authentic but empty, not a JSON object or can't be decoded.${detail}`,
+      `The webhook body is empty, not a JSON object or can't be decoded.${detail}`,
       {},
       error,
     );
@@ -298,7 +298,7 @@ async function readCapped(request: WebhookRequest, maxBodyBytes: number): Promis
  * @returns The verified event.
  * @throws {@link WebhookVerificationError} for a missing or malformed header, a wrong signature or a stale
  * timestamp; answer 401.
- * @throws {@link WebhookMalformedBodyError} for an authentic body that can't be used; answer 2xx and log it.
+ * @throws {@link WebhookMalformedBodyError} for a signed body that can't be used; answer 2xx and log it.
  * @throws {@link ConfigurationError} for an empty signing key, or one that starts or ends with a space or a
  * character outside printable ASCII.
  *
@@ -351,13 +351,13 @@ export function verifyWebhook(
  *
  * @param request - The platform's `Request`, or anything that fits {@link WebhookRequest}.
  * @param signingKey - The webhook signing key, usually from `ALSOASKED_WEBHOOK_SIGNING_KEY`.
- * @param options - `maxBodyBytes`, the body cap in bytes (default 1,073,741,824, 1 GiB).
+ * @param options - `maxBodyBytes`, the body cap in bytes (default 33,554,432, 32 MiB).
  * @returns The verified event.
  * @throws {@link WebhookBodyTooLargeError} when the body passes the cap; answer 413 and log it. A missing or
  * out-of-tolerance header is refused before the body is read.
  * @throws {@link WebhookVerificationError} for a missing or malformed header, a wrong signature or a stale
  * timestamp; answer 401.
- * @throws {@link WebhookMalformedBodyError} for an authentic body that can't be used; answer 2xx and log it.
+ * @throws {@link WebhookMalformedBodyError} for a signed body that can't be used; answer 2xx and log it.
  *
  * @example
  * ```ts
@@ -381,7 +381,7 @@ export function verifyWebhook(
   request: WebhookRequest,
   signingKey: string,
   options?: {
-    /** The body cap in bytes; default 1,073,741,824 (1 GiB). */
+    /** The body cap in bytes; default 33,554,432 (32 MiB). */
     readonly maxBodyBytes?: number | undefined;
   },
 ): Promise<WebhookEvent>;

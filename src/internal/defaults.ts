@@ -8,8 +8,8 @@ export const SANDBOX_BASE_URL = 'https://sandbox.alsoaskedapi.com/v1.1';
  * The SDK's defaults, matching `conformance/contract/defaults.json`: durations in milliseconds (the tolerance in
  * seconds), sizes in bytes, and the rest counts.
  */
-export const REQUEST_TIMEOUT_SYNC_POST = 130_000;
-export const REQUEST_TIMEOUT_OTHER = 30_000;
+/** The default total timeout of each attempt, including reading the body. */
+export const REQUEST_TIMEOUT = 130_000;
 export const MAX_RETRIES = 2;
 export const MAX_RETRY_WAIT = 60_000;
 export const WAIT_TIMEOUT = 1_200_000;
@@ -18,14 +18,17 @@ export const BACKOFF_CAP = 8000;
 export const CONFLICT_MINIMUM_WAIT = 1000;
 export const CONFLICT_INTERVAL_CAP = 30_000;
 export const START_SEARCH_CONFLICT_BUDGET = 15_000;
-/** Time without body bytes before a body read fails; maps to the stack's read or idle timeout where it has one. */
+/**
+ * Time without body bytes after the response headers before a body read fails. It never covers waiting for the
+ * response headers; the attempt timeout bounds the whole attempt.
+ */
 export const BODY_INACTIVITY_LIMIT = 30_000;
 export const SERVER_SYNCHRONOUS_WAIT = 90_000;
 export const ASYNC_FIRST_MARGIN = 10_000;
 export const POLL_GAPS: readonly number[] = [5000, 10_000, 20_000, 40_000];
 export const POLL_INTERVAL = 60_000;
 export const BODY_EXCERPT_LIMIT = 500;
-export const WEBHOOK_MAX_BODY_BYTES = 1_073_741_824;
+export const WEBHOOK_MAX_BODY_BYTES = 33_554_432;
 export const WEBHOOK_TOLERANCE_SECONDS = 300;
 export const IDEMPOTENCY_KEY_RETENTION = 86_400_000;
 export const IDEMPOTENCY_KEY_CLAIM_TIMEOUT = 360_000;
@@ -47,10 +50,7 @@ export function defaultsDump(
   seams: Pick<Seams, 'bodyInactivityLimit'>,
 ): Record<string, unknown> {
   return {
-    requestTimeout: {
-      synchronousPerformSearchPost: (config.requestTimeout ?? REQUEST_TIMEOUT_SYNC_POST) / 1000,
-      other: (config.requestTimeout ?? REQUEST_TIMEOUT_OTHER) / 1000,
-    },
+    requestTimeout: (config.requestTimeout ?? REQUEST_TIMEOUT) / 1000,
     maxRetries: config.maxRetries,
     maxRetryWait: config.maxRetryWait / 1000,
     waitTimeout: WAIT_TIMEOUT / 1000,

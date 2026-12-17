@@ -416,6 +416,39 @@ describe('webhook verification edges', () => {
     }
   });
 
+  it('does not call an out-of-window delivery authentic, and uses the 32 MiB default cap', async () => {
+    const body = sampleWebhookBody();
+    const stale = Math.trunc(NOW) - 301;
+    const error = await verifyWebhookAt(
+      () => NOW,
+      body,
+      { 'x-alsoasked-timestamp': String(stale), 'x-alsoasked-signature': '0'.repeat(96) },
+      WEBHOOK_KEY,
+    ).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(WebhookVerificationError);
+    expect((error as Error).message).not.toContain('authentic');
+    expect((error as Error).message).toContain('300 seconds');
+    const oversized = {
+      headers: {
+        get: (name: string): string | null =>
+          ({
+            'content-length': '33554433',
+            'x-alsoasked-timestamp': String(Math.trunc(NOW)),
+            'x-alsoasked-signature': '0'.repeat(96),
+          })[name.toLowerCase()] ?? null,
+      },
+      body: {
+        getReader: () => ({
+          read: async () => ({ done: true }),
+          cancel: async () => undefined,
+        }),
+      },
+    };
+    await expect(verifyWebhookAt(() => NOW, oversized, WEBHOOK_KEY)).rejects.toMatchObject({
+      maxBodyBytes: 33_554_432,
+    });
+  });
+
   it('counts a header that is empty after trimming as missing', async () => {
     const body = sampleWebhookBody();
     const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
@@ -429,7 +462,7 @@ describe('webhook verification edges', () => {
     }
   });
 
-  it('reports an authentic body that starts with a byte order mark as malformed', async () => {
+  it('reports a signed body that starts with a byte order mark as malformed', async () => {
     const body = new Uint8Array([0xef, 0xbb, 0xbf, ...sampleWebhookBody()]);
     const headers = await signWebhookForTesting(body, WEBHOOK_KEY, new Date(NOW * 1000));
     await expect(verifyWebhookAt(() => NOW, body, headers, WEBHOOK_KEY)).rejects.toBeInstanceOf(

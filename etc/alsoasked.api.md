@@ -130,9 +130,10 @@ export class BadRequestError extends APIError {}
 // @public
 export interface ClientOptions {
     readonly baseUrl?: string | undefined;
+    readonly dangerouslyAllowBrowser?: boolean | undefined;
     readonly environment?: Environment | undefined;
-    readonly fetch?: typeof fetch | undefined;
-    readonly httpClient?: typeof fetch | undefined;
+    readonly fetch?: FetchLike | undefined;
+    readonly httpClient?: FetchLike | undefined;
     readonly logger?: ((message: string) => void) | undefined;
     readonly maxRetries?: number | undefined;
     readonly maxRetryWait?: number | undefined;
@@ -157,6 +158,9 @@ export const Environment: {
 
 // @public
 export type Environment = (typeof Environment)[keyof typeof Environment] | (string & {});
+
+// @public
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 // @public
 export interface FieldError {

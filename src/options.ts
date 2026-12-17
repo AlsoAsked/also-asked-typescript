@@ -3,6 +3,15 @@ import type { Language, Region } from './locales.ts';
 import type { Coordinates } from './models.ts';
 
 /**
+ * A `fetch`-compatible function: the SDK passes the full URL and the standard request options, and expects a
+ * `Response`. The global `fetch` and custom wrappers satisfy it without any extra properties, so a wrapper does not
+ * need the runtime's own `fetch` type (including Bun's `preconnect`).
+ *
+ * @public
+ */
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+/**
  * Options for `new AlsoAskedClient()` and `AlsoAskedClient.fromEnv()`. Leaving an option out, or passing
  * `undefined`, uses its default.
  *
@@ -22,37 +31,41 @@ export interface ClientOptions {
    */
   readonly baseUrl?: string | undefined;
   /**
-   * The timeout for each attempt, in milliseconds, covering the request and the body read as the runtime's
-   * `fetch` applies it; a finite number above zero. Default 130,000 ms for a synchronous `performSearch` and
-   * 30,000 ms for everything else. On Node a value above 300,000 ms needs an injected `fetch` with a custom undici
-   * Agent.
+   * The total timeout for each attempt, in milliseconds: connecting, waiting for the response headers and reading
+   * the body. A finite number above zero. Default 130,000 ms for every operation. On Node a value above 300,000 ms
+   * needs an injected `fetch` with a custom undici Agent.
    */
   readonly requestTimeout?: number | undefined;
   /** Retries after no response, a 5xx or a 429; a non-negative integer, and `0` turns retries off. Default 2. */
   readonly maxRetries?: number | undefined;
   /**
    * The longest 429 `Retry-After`, in milliseconds, the SDK sleeps for before a retry; a finite number, and `0` is
-   * valid. Default 60,000 ms. Under the defaults a call can block for about 2.5 minutes to the last response headers; `0` leaves
+   * valid. Default 60,000 ms. Under the defaults a call can block for several minutes; `0` leaves
    * that unchanged, because a timeout and a backoff cost as much as the sleep, and a larger value raises it (each
    * earlier attempt can take up to this plus one second).
    */
   readonly maxRetryWait?: number | undefined;
   /**
-   * A `fetch` to send requests with. It supplies only the transport: the SDK sets the URL, headers,
-   * `redirect: 'manual'` and its own `AbortSignal` on every request.
+   * A `fetch`-compatible function to send requests with. It supplies only the transport: the SDK sets the URL,
+   * headers, `redirect: 'manual'` and its own `AbortSignal` on every request.
    */
-  readonly httpClient?: typeof fetch | undefined;
+  readonly httpClient?: FetchLike | undefined;
   /**
    * An alias of `httpClient` for an injected `fetch`. Pass only one of `httpClient` and `fetch`; passing both is a
    * `ConfigurationError`.
    */
-  readonly fetch?: typeof fetch | undefined;
+  readonly fetch?: FetchLike | undefined;
   /**
    * A logging hook for human-readable diagnostics. The SDK calls it synchronously with one string per request
-   * attempt, retry or response; the message never contains the API key or a webhook signing key. Exceptions it
-   * throws are not caught.
+   * attempt, retry or response, with delays in whole milliseconds; the message never contains the API key, a
+   * webhook signing key, a request body or a response body. Exceptions it throws are caught and dropped.
    */
   readonly logger?: ((message: string) => void) | undefined;
+  /**
+   * Allows the client to be constructed where a browser-like `window` and `document` exist, for tests in jsdom or
+   * happy-dom. Off by default: an API key must never reach a browser. Never turn this on in browser code.
+   */
+  readonly dangerouslyAllowBrowser?: boolean | undefined;
   /** Text appended to the `User-Agent` after a space. */
   readonly userAgentSuffix?: string | undefined;
 }

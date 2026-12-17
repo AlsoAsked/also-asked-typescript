@@ -3,7 +3,7 @@ import { WebhookEvent } from '../models.ts';
 import { asOptionalText, DecodeError, decodeSearch, parseJson, requireObject } from './decode.ts';
 
 /**
- * Decodes an authentic webhook body into its event envelope.
+ * Decodes a signed webhook body into its event envelope.
  *
  * @param raw - The webhook's raw body.
  * @returns The event.

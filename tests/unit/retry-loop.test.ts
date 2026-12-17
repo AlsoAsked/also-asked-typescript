@@ -35,7 +35,7 @@ describe('retry loop cancellation', () => {
     } as unknown as Transport;
     const loop = new RetryLoop(transport, new RequestErrors(), seams);
     const spec = requestSpec(
-      { requestTimeout: 1000, timeoutIsDefault: true, maxRetries: 2, maxRetryWait: 1000 },
+      { requestTimeout: 1000, maxRetries: 2, maxRetryWait: 1000 },
       { method: 'GET', path: '/account', signal: controller.signal },
     );
     await expect(loop.request(spec)).rejects.toBe('stop');

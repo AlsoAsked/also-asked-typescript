@@ -1,9 +1,9 @@
 import { concatBytes } from './bytes.ts';
 import type { Exchange } from './call.ts';
 import type { ClientConfig } from './config.ts';
-import { REQUEST_TIMEOUT_OTHER } from './defaults.ts';
 import { isRecord } from './guards.ts';
-import { isDecodedEncoding, Reply } from './reply.ts';
+import { logMessage, wholeMilliseconds } from './logging.ts';
+import { Reply } from './reply.ts';
 import { raceAbort, type Seams } from './seams.ts';
 
 /** The largest delay `AbortSignal.timeout` takes on Node; a longer timeout waits this long. */
@@ -28,54 +28,11 @@ export class InvalidResponseError extends TypeError {
   }
 }
 
-/**
- * Whether a decoded body starts like a JSON object or array and ends before that document closes. Node, Bun and
- * Deno decode gzip and deflate inside `fetch` with a lenient final flush, so a compressed stream cut inside its
- * JSON reaches the SDK as a shorter valid-looking body; this detects that cut body.
- */
-function endsBeforeJsonDoes(body: Uint8Array): boolean {
-  let start = 0;
-  while (
-    start < body.length &&
-    (body[start] === 0x20 || body[start] === 0x0a || body[start] === 0x0d || body[start] === 0x09)
-  ) {
-    start += 1;
-  }
-  if (body[start] !== 0x7b && body[start] !== 0x5b) {
-    return false;
-  }
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let index = start; index < body.length; index += 1) {
-    const byte = body[index];
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (byte === 0x5c) {
-        escaped = true;
-      } else if (byte === 0x22) {
-        inString = false;
-      }
-    } else if (byte === 0x22) {
-      inString = true;
-    } else if (byte === 0x7b || byte === 0x5b) {
-      depth += 1;
-    } else if (byte === 0x7d || byte === 0x5d) {
-      depth -= 1;
-      if (depth === 0) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
 function isTimeoutError(error: unknown): boolean {
   return isRecord(error) && error['name'] === 'TimeoutError';
 }
 
-/** The reason an attempt's own timer aborted it: the time to headers or the body inactivity limit passed. */
+/** The reason an attempt's own timer aborted it: the attempt timeout or the body inactivity limit passed. */
 class AttemptTimeout extends Error {
   constructor() {
     super('The attempt timed out.');
@@ -83,10 +40,10 @@ class AttemptTimeout extends Error {
   }
 }
 
-/** What every attempt records: when it was sent and the time to headers it was given. */
+/** What every attempt records: when it was sent and the total timeout it was given. */
 interface AttemptFacts {
   readonly sentAt: number;
-  /** The attempt's time to headers, in milliseconds. */
+  /** The attempt's total timeout, including reading the body, in milliseconds. */
   readonly timeout: number;
 }
 
@@ -130,8 +87,9 @@ export class Transport {
     const { spec } = exchange;
     const { body, timeout } = this.#prepare(exchange);
     const facts: AttemptFacts = { sentAt: this.#seams.now(), timeout };
-    this.#config.logger?.(
-      `request ${spec.method} ${spec.path} attempt ${String(exchange.attemptNumber)} (timeout ${String(timeout)} ms)`,
+    logMessage(
+      this.#config.logger,
+      `request ${spec.method} ${spec.path} attempt ${String(exchange.attemptNumber)} (timeout ${wholeMilliseconds(timeout)} ms)`,
     );
     this.#seams.onAttempt?.(timeout);
     const timeoutSignal = AbortSignal.timeout(Math.min(timeout, MAX_ABORT_TIMEOUT));
@@ -169,11 +127,11 @@ export class Transport {
     }
   }
 
-  /** Returns the body to send and the time to headers: shortened to the wait bound, and for an async POST. */
+  /** Returns the body to send and the attempt's total timeout: shortened to the wait bound. */
   #prepare(exchange: Exchange): { readonly body: string | null; readonly timeout: number } {
     const { spec } = exchange;
     const remaining = exchange.attemptWaitBound?.remaining();
-    let timeout = Math.max(
+    const timeout = Math.max(
       1,
       remaining === undefined ? spec.requestTimeout : Math.min(spec.requestTimeout, remaining),
     );
@@ -181,9 +139,6 @@ export class Transport {
       return { body: spec.body === null ? null : JSON.stringify(spec.body), timeout };
     }
     const asynchronous = spec.search.wantsAsync(timeout);
-    if (asynchronous && spec.timeoutIsDefault) {
-      timeout = Math.min(timeout, REQUEST_TIMEOUT_OTHER);
-    }
     return { body: JSON.stringify({ ...spec.body, async: asynchronous }), timeout };
   }
 
@@ -295,17 +250,6 @@ export class Transport {
   ): Promise<Reply> {
     const headers = this.#pairs(response);
     const body = await this.#readBody(exchange, response, signal, controller);
-    const encoding = response.headers.get('content-encoding');
-    if (
-      response.status >= 200 &&
-      response.status < 300 &&
-      body.length > 0 &&
-      encoding !== null &&
-      isDecodedEncoding(encoding) &&
-      endsBeforeJsonDoes(body)
-    ) {
-      throw new Error('the compressed body ended early');
-    }
     if (response.redirected) {
       // An injected `fetch` that followed a redirect: the answer came from another host, so it counts as the
       // redirect it was (a 302 with the final URL as its Location) and never as the API's own response.

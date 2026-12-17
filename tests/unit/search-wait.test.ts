@@ -253,7 +253,7 @@ describe('limits on time', () => {
     await expect(client.waitForSearch(SEARCH.id, { waitTimeout: 5000 })).rejects.toBeInstanceOf(
       SearchWaitTimeoutError,
     );
-    expect(limits).toEqual([30_000]);
+    expect(limits).toEqual([130_000]);
     expect(requests).toHaveLength(1);
   });
 
@@ -577,17 +577,20 @@ describe('cancellation reasons', () => {
 });
 
 describe('search inputs from JavaScript', () => {
-  it('refuses null inputs, and ignores a JavaScript-only startSearch waitTimeout', async () => {
+  it('refuses null inputs, and rejects a JavaScript-only startSearch waitTimeout', async () => {
     const { client, requests } = scripted([{ body: RUNNING }]);
     for (const name of ['language', 'region', 'depth', 'fresh', 'notifyWebhooks', 'coordinates']) {
       await expect(client.performSearch('x', { [name]: null } as never)).rejects.toBeInstanceOf(
         InvalidArgumentError,
       );
     }
-    expect(requests).toHaveLength(0);
-    await expect(client.startSearch('x', { waitTimeout: 0 } as never)).resolves.toMatchObject({
-      id: SEARCH.id,
+    await expect(client.startSearch('x', { waitTimeout: 0 } as never)).rejects.toBeInstanceOf(
+      InvalidArgumentError,
+    );
+    await expect(client.startSearch('x', { waitTimeout: 0 } as never)).rejects.toMatchObject({
+      argument: 'waitTimeout',
     });
+    expect(requests).toHaveLength(0);
   });
 
   it('validates iterateSearches arguments when it is called, not when it is first read', () => {
