@@ -18,7 +18,7 @@ Tell us what you found, how to reproduce it, and which version or commit it affe
 
 ## Supported versions
 
-Only the latest major version gets fixes. Version 1 targets the AlsoAsked API v1.1, last checked against the API's
+Only the latest major version gets fixes. Version 2 targets the AlsoAsked API v1.1, last checked against the API's
 changelog on 2026-12-09.
 
 Semantic versioning applies from 1.0.0: a breaking change is a new major. Dropping a Node.js version that has reached
@@ -33,7 +33,7 @@ Releases carry an npm provenance statement and a GitHub build attestation. Check
 `gh attestation verify` (gh 2.102.0 or later):
 
 ```sh
-gh attestation verify alsoasked-1.0.0.tgz \
+gh attestation verify alsoasked-2.0.0.tgz \
   --repo AlsoAsked/also-asked-typescript \
   --signer-workflow AlsoAsked/also-asked-typescript/.github/workflows/release.yml
 ```

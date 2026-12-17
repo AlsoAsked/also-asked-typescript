@@ -8,32 +8,55 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Added
 
-- `logger` takes human-readable request diagnostics without the API key.
+- `logger` takes human-readable request diagnostics with delays in whole milliseconds; it never receives the API key,
+  a webhook signing key, a request body or a response body, and exceptions it throws are caught and dropped.
+- `dangerouslyAllowBrowser` allows construction in a browser-like environment such as jsdom or happy-dom; it is
+  off by default and must never be enabled in browser code.
 - Every method accepts per-call `requestTimeout`, `maxRetries` and `maxRetryWait` overrides.
 - `fetch` is accepted as an alias of `httpClient`; passing both raises `ConfigurationError`.
+- `httpClient` and `fetch` accept any fetch-compatible function, without requiring runtime-specific properties such as
+  Bun's `preconnect`.
+
+### Breaking
+
+- **Breaking:** `close()` is removed. The client holds no connections and is safe to share, so there is nothing to
+  close.
+- **Breaking:** `WebhookFormat.V1` is removed. Every webhook event is `v1.1`; a body created through API v1 raises
+  `WebhookMalformedBodyError`.
+- **Breaking:** `WebhookEvent.eventId` is a non-null `string` (it was `string | null`).
+- **Breaking:** The model types (`Account`, `Search`, `SearchPage`, `SearchSummary`, `Query`, `Result`,
+  `WebhookEvent`, `ResponseMeta`, `Coordinates`, `RateLimit`) are now classes rather than interfaces.
+- **Breaking:** The `isDeleted` helper is gone from `Search` and `SearchSummary`; use the `deleted` field.
+- **Breaking:** The client refuses to construct where a browser-like `window` and `document` exist unless
+  `dangerouslyAllowBrowser: true` is passed, because an API key must never reach a browser.
+- **Breaking:** `requestTimeout` now defaults to 130,000 ms for every operation and bounds the whole attempt:
+  connecting, waiting for the headers and reading the body. It was 30,000 ms for non-synchronous requests and covered
+  only the wait for headers. `bodyInactivityLimit` still applies only between body bytes after the headers arrive.
+- **Breaking:** The webhook request form's default `maxBodyBytes` is now 32 MiB (33,554,432 bytes), down from 1 GiB.
+  Pass `maxBodyBytes` for a larger event or use the raw-bytes form, which has no cap.
+- **Breaking:** Server-supplied response text and headers are returned as received instead of being rewritten or
+  redacted.
+- **Breaking:** A bound or deadline gives `SearchWaitTimeoutError` while waiting on a known search,
+  `SearchOutcomeUnknownError` after an ambiguous search start, and `APITimeoutError` otherwise; a 429 sleep cut by a
+  bound is an `APITimeoutError`.
+- **Breaking:** A typed `not_found` on a retried `deleteSearch` after a lost response or 5xx counts as success without
+  a confirming `GET`.
+- **Breaking:** An error from `performSearch` after the search was created is no longer retryable. Its message says to
+  call `waitForSearch` instead, so you don't pay for a second search.
+- **Breaking:** Unknown option names passed to the client, a call or `verifyWebhook` now raise an error instead of
+  being ignored; `startSearch` rejects `waitTimeout`.
+- **Breaking:** The constructor refuses more invalid base URLs, such as a `/v1` path, an empty port, or plain `http` to
+  a remote host, and runtime options of the wrong type raise `ConfigurationError`.
 
 ### Changed
 
-- The `isDeleted` helper is gone from `Search` and `SearchSummary`; use `deleted`.
-- Server-supplied response text and headers are returned as received instead of being rewritten or redacted.
-- `requestTimeout` now covers each attempt through reading its body, as the runtime's `fetch` applies it.
 - `Retry-After` and `Date` accept the three HTTP-date forms, and rate-limit header numbers use JavaScript numbers.
+- `Retry-After` seconds use the standard integer parser: an overflowing value counts as unparsable.
 - Base URLs are parsed with the standard URL parser.
-- Webhook events are always `v1.1`; a body created through API v1 raises `WebhookMalformedBodyError`.
-- A bound or deadline gives `SearchWaitTimeoutError` while waiting on a known search, `SearchOutcomeUnknownError`
-  after an ambiguous search start, and `APITimeoutError` otherwise; a 429 sleep cut by a bound is an `APITimeoutError`.
-- A typed `not_found` on a retried `deleteSearch` after a lost response or 5xx counts as success without a confirming
-  `GET`.
-- The client refuses to run in a browser, where an API key must never be exposed.
-- Unknown option names passed to the client, a call or `verifyWebhook` now raise an error instead of being ignored.
-- An error from `performSearch` after the search was created is no longer retryable. Its message says to call
-  `waitForSearch` instead, so you don't pay for a second search.
-- The constructor refuses more invalid base URLs, such as a `/v1` path, an empty port, or plain `http` to a remote host.
-- Runtime options of the wrong type raise `ConfigurationError`, and `fromEnv({ baseUrl })` no longer reads
-  `ALSOASKED_BASE_URL`.
 - The examples now handle unknown outcomes and long waits the way a real program needs to.
 - Response decoding uses standard JSON number and timestamp handling.
 - Response compression is left to the runtime's HTTP stack.
+- Error messages name request IDs or the Ray ID without timestamps.
 
 ### Fixed
 
@@ -47,10 +70,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 - Errors after a lost response keep the Ray ID, credits, rate limit and `Retry-After` of the last response.
 - Ray IDs from Cloudflare error bodies are recorded when the `CF-Ray` header is missing.
 - Late sleeps during `409` conflicts and `429`s raise the right error and never send an extra `POST`.
-- `verifyWebhook` is stricter about signing keys, headers and malformed bodies.
+- `verifyWebhook` is stricter about signing keys, headers and malformed bodies; an out-of-window delivery is no longer
+  described as authentic.
 - Unusable headers, timestamps and `Retry-After` values are treated as missing instead of misread.
 - A `2xx` with a `Content-Encoding` that `fetch` can't decode raises `UnexpectedResponseError`.
 - An `UnknownEndpointError` message no longer repeats its advice.
+- A throwing `logger` no longer hides a created search or loses its idempotency key.
 
 ## [1.0.1] - 2026-12-12
 
