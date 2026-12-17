@@ -5,6 +5,7 @@ import type { WebhookEvent } from '../../src/index.ts';
 import type { ClientConfig } from '../../src/internal/config.ts';
 import { defaultsDump } from '../../src/internal/defaults.ts';
 import { realSeams, type Seams } from '../../src/internal/seams.ts';
+import type { FetchLike } from '../../src/options.ts';
 import { sampleWebhookBody, signWebhookForTesting } from '../../src/testing.ts';
 import { verifyWebhookAt } from '../../src/webhooks.ts';
 import { displayForms, secretForms, serialisedFields } from './checks.ts';
@@ -519,12 +520,12 @@ export async function observeVector(name: string, form: 'raw' | 'request'): Prom
  */
 function injectedClient(
   kind: string | undefined,
-  base: typeof fetch | undefined,
-): typeof fetch | undefined {
+  base: FetchLike | undefined,
+): FetchLike | undefined {
   if (kind === undefined || kind === 'sdk') {
     return base;
   }
-  const send: typeof fetch = base ?? (async (input, init) => await fetch(input, init));
+  const send: FetchLike = base ?? (async (input, init) => await fetch(input, init));
   if (kind === 'marker-header') {
     return async (input, init) => {
       const headers = new Headers(init?.headers);
@@ -540,7 +541,7 @@ function buildClient(
   scenario: Json,
   placeholders: Readonly<Record<string, string>>,
   seams: Seams,
-  base: typeof fetch | undefined,
+  base: FetchLike | undefined,
 ): AlsoAskedClient {
   const spec: Json = scenario.client ?? {};
   const key = apiKeyOf(scenario);
@@ -552,7 +553,7 @@ function buildClient(
       delete given[name];
     }
   }
-  for (const name of ['environment', 'maxRetries', 'userAgentSuffix']) {
+  for (const name of ['environment', 'maxRetries', 'userAgentSuffix', 'dangerouslyAllowBrowser']) {
     if (name in given) {
       options[name] = given[name];
     }
@@ -560,16 +561,40 @@ function buildClient(
   if (typeof given['baseUrl'] === 'string') {
     options['baseUrl'] = replacePlaceholders(given['baseUrl'], placeholders);
   }
-  const httpClient = injectedClient(given['httpClient'] as string | undefined, base);
+  const hasFetchAlias = 'fetch' in given;
+  const httpClient =
+    given['httpClient'] !== undefined || !hasFetchAlias
+      ? injectedClient(given['httpClient'] as string | undefined, base)
+      : undefined;
+  const fetchAlias = hasFetchAlias
+    ? injectedClient(given['fetch'] as string | undefined, base)
+    : undefined;
   const unknownOptions = Object.keys(given).filter(
     (name) =>
-      !['environment', 'maxRetries', 'userAgentSuffix', 'baseUrl', 'httpClient'].includes(name),
+      ![
+        'environment',
+        'maxRetries',
+        'userAgentSuffix',
+        'dangerouslyAllowBrowser',
+        'baseUrl',
+        'httpClient',
+        'fetch',
+        'logger',
+      ].includes(name),
   );
   if (unknownOptions.length > 0) {
     throw new Error(`unknown client option ${unknownOptions.join(', ')}`);
   }
   if (httpClient !== undefined) {
     options['httpClient'] = httpClient;
+  }
+  if (fetchAlias !== undefined) {
+    options['fetch'] = fetchAlias;
+  }
+  if (spec.seams?.logger === 'throwing' || given['logger'] === 'throwing') {
+    options['logger'] = (): void => {
+      throw new Error('the conformance logger throws');
+    };
   }
   if (spec.construct === 'fromEnv') {
     return withEnvironment(spec, key, placeholders, () =>
@@ -709,7 +734,7 @@ interface Setup {
   readonly keySeam: KeySeam;
   readonly baseUrl: string;
   readonly seams: Seams;
-  /** The in-process fetch, once built; the attempt observer reads it to tell the server each time to headers. */
+  /** The in-process fetch, once built; the attempt observer reads it to tell the server each attempt's timeout. */
   readonly attempt: { fake: InProcessFetch | undefined };
 }
 
@@ -896,6 +921,7 @@ export async function observeScenario(
         kind: 'scenario',
         pass: hasSteps ? setup.passName : 'in-process',
         construct,
+        requests: [],
       };
     }
   }
