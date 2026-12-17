@@ -15,7 +15,7 @@ while (!finished) {
     for await (const summary of client.iterateSearches({ page, count: 2 })) {
       if (!seen.has(summary.id)) {
         seen.add(summary.id);
-        console.log(`${summary.id}: ${summary.isDeleted ? 'deleted' : summary.status}`);
+        console.log(`${summary.id}: ${summary.deleted ? 'deleted' : summary.status}`);
       }
     }
     finished = true;

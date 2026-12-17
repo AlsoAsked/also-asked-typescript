@@ -9,17 +9,21 @@ import {
   decodePage,
   decodeSearch,
 } from '../../src/internal/decode.ts';
-import {
-  AccountModel,
-  QueryModel,
-  ResultModel,
-  SearchModel,
-  SearchPageModel,
-  SearchSummaryModel,
-  WebhookEventModel,
-} from '../../src/internal/model-classes.ts';
+
 import { decodeWebhook } from '../../src/internal/webhook-decode.ts';
-import type { Coordinates, FieldError, RateLimit, ResponseMeta } from '../../src/models.ts';
+import {
+  Account,
+  type Coordinates,
+  type FieldError,
+  Query,
+  type RateLimit,
+  type ResponseMeta,
+  Result,
+  Search,
+  SearchPage,
+  SearchSummary,
+  WebhookEvent,
+} from '../../src/models.ts';
 import { CORPUS_PRESENT, CORPUS_SKIP_MESSAGE } from '../conformance/corpus.ts';
 
 interface ManifestType {
@@ -63,7 +67,7 @@ const META = {
 } satisfies Required<ResponseMeta>;
 const FIELD_ERROR = { field: null, message: '' } satisfies Required<FieldError>;
 const COORDINATES = { latitude: 0, longitude: 0 } satisfies Required<Coordinates>;
-const result = new ResultModel({
+const result = new Result({
   question: '',
   position: [],
   answerExcerpt: null,
@@ -74,7 +78,7 @@ const result = new ResultModel({
   aiOverviewPageTitles: [],
   results: [],
 });
-const query = new QueryModel({
+const query = new Query({
   term: '',
   status: 'success',
   languageFallback: null,
@@ -94,16 +98,16 @@ const searchFields = {
   updatedAt: new Date(0),
   cachedAt: null,
 } as const;
-const search = new SearchModel(searchFields, [query], true, null);
-const summary = new SearchSummaryModel(searchFields, []);
+const search = new Search(searchFields, [query], true, null);
+const summary = new SearchSummary(searchFields, []);
 
 const MODELS: Readonly<Record<string, object>> = {
   Search: search,
   SearchSummary: summary,
-  SearchPage: new SearchPageModel([summary], 0, 1, META),
+  SearchPage: new SearchPage([summary], 0, 1, META),
   Query: query,
   Result: result,
-  Account: new AccountModel(
+  Account: new Account(
     {
       id: '',
       name: '',
@@ -118,13 +122,7 @@ const MODELS: Readonly<Record<string, object>> = {
     META,
   ),
   FieldError: FIELD_ERROR,
-  WebhookEvent: new WebhookEventModel({
-    eventId: null,
-    format: 'v1',
-    type: null,
-    environment: null,
-    search,
-  }),
+  WebhookEvent: new WebhookEvent('', 'v1.1', null, null, search),
   Coordinates: COORDINATES,
   RateLimit: RATE_LIMIT,
   ResponseMeta: META,
@@ -195,7 +193,7 @@ function manifestDefaultExpectations(
   return expectations;
 }
 
-const HELPER_GETTERS = new Set(['isDeleted', 'isComplete', 'isSuccess']);
+const HELPER_GETTERS = new Set(['isComplete', 'isSuccess']);
 
 function publicFields(instance: object): string[] {
   const names = new Set(Object.keys(instance));
@@ -314,10 +312,12 @@ describe('the model manifest', () => {
     if (source === undefined) {
       return;
     }
-    const interfaces = new Map<string, ts.InterfaceDeclaration>();
+    const declarations = new Map<string, ts.InterfaceDeclaration | ts.ClassDeclaration>();
     for (const statement of source.statements) {
-      if (ts.isInterfaceDeclaration(statement)) {
-        interfaces.set(statement.name.text, statement);
+      if (ts.isInterfaceDeclaration(statement) || ts.isClassDeclaration(statement)) {
+        if (statement.name !== undefined) {
+          declarations.set(statement.name.text, statement);
+        }
       }
     }
     const includesNull = (type: ts.Type): boolean => {
@@ -351,18 +351,21 @@ describe('the model manifest', () => {
       }
     };
     for (const [name, model] of Object.entries(manifest.models)) {
-      const declaration = interfaces.get(name);
+      const declaration = declarations.get(name);
       expect(declaration, name).toBeDefined();
       if (declaration === undefined) {
         continue;
       }
-      const properties = new Map<string, ts.PropertySignature>();
+      const properties = new Map<
+        string,
+        ts.PropertySignature | ts.PropertyDeclaration | ts.GetAccessorDeclaration
+      >();
       for (const member of declaration.members) {
-        if (
-          ts.isPropertySignature(member) &&
-          member.name !== undefined &&
-          ts.isIdentifier(member.name)
-        ) {
+        const isField =
+          ts.isPropertySignature(member) ||
+          ts.isPropertyDeclaration(member) ||
+          ts.isGetAccessorDeclaration(member);
+        if (isField && member.name !== undefined && ts.isIdentifier(member.name)) {
           properties.set(member.name.text, member);
         }
       }
@@ -372,10 +375,14 @@ describe('the model manifest', () => {
         if (property === undefined) {
           continue;
         }
-        expect(property.questionToken !== undefined, `${name}.${field.concept} optional`).toBe(
-          field.optional === true,
-        );
-        const type = checker.getTypeAtLocation(property);
+        const optional =
+          (ts.isPropertySignature(property) || ts.isPropertyDeclaration(property)) &&
+          property.questionToken !== undefined;
+        expect(optional, `${name}.${field.concept} optional`).toBe(field.optional === true);
+        const type =
+          property.type === undefined
+            ? checker.getTypeAtLocation(property)
+            : checker.getTypeFromTypeNode(property.type);
         expect(includesNull(type), `${name}.${field.concept} nullable`).toBe(
           field.modelNullable === true,
         );

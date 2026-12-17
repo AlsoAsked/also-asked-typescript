@@ -14,6 +14,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 
 ### Changed
 
+- The `isDeleted` helper is gone from `Search` and `SearchSummary`; use `deleted`.
+- Server-supplied response text and headers are returned as received instead of being rewritten or redacted.
 - `requestTimeout` now covers each attempt through reading its body, as the runtime's `fetch` applies it.
 - `Retry-After` and `Date` accept the three HTTP-date forms, and rate-limit header numbers use JavaScript numbers.
 - Base URLs are parsed with the standard URL parser.
@@ -33,10 +35,6 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 - Response decoding uses standard JSON number and timestamp handling.
 - Response compression is left to the runtime's HTTP stack.
 
-### Security
-
-- The API key is redacted from error messages and fields, even when a server echoes it back.
-
 ### Fixed
 
 - Webhook verification checks the headers and timestamp before the signature or reading the request body.
@@ -49,7 +47,7 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project fo
 - Errors after a lost response keep the Ray ID, credits, rate limit and `Retry-After` of the last response.
 - Ray IDs from Cloudflare error bodies are recorded when the `CF-Ray` header is missing.
 - Late sleeps during `409` conflicts and `429`s raise the right error and never send an extra `POST`.
-- `verifyWebhook` is stricter about signing keys, headers and malformed bodies, and keeps every query of a v1 body.
+- `verifyWebhook` is stricter about signing keys, headers and malformed bodies.
 - Unusable headers, timestamps and `Retry-After` values are treated as missing instead of misread.
 - A `2xx` with a `Content-Encoding` that `fetch` can't decode raises `UnexpectedResponseError`.
 - An `UnknownEndpointError` message no longer repeats its advice.

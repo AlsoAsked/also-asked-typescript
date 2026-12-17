@@ -321,7 +321,7 @@ function metaOf(value: unknown): { hasMeta: boolean; meta: Json } {
   if (isResponseMeta(value)) {
     return { hasMeta: true, meta: normaliseMeta(value as Json) };
   }
-  if (runtimeType(value) === 'SearchSummaryModel') {
+  if (runtimeType(value) === 'SearchSummary') {
     return { hasMeta: true, meta: null };
   }
   return { hasMeta: false, meta: null };

@@ -89,14 +89,14 @@ describe('error classes defined by an app', () => {
   });
 });
 
-describe('server text redaction', () => {
+describe('server-supplied response text and headers', () => {
   const KEY = 'aa-sandbox-unit0000000000000000000000000000000000';
 
   function clientWith(steps: Parameters<typeof scripted>[0], options = { maxRetries: 0 }) {
     return scripted(steps, options).client;
   }
 
-  it('redacts the API key from validation messages, field errors, request IDs and body excerpts', async () => {
+  it('returns validation messages, field errors, request IDs and headers as received', async () => {
     const error = await clientWith([
       {
         status: 422,
@@ -117,19 +117,16 @@ describe('server text redaction', () => {
     expect(error).toBeInstanceOf(ValidationError);
     expect(error).toMatchObject({
       type: 'validation',
-      message: expect.stringContaining('no [redacted]'),
-      requestId: 'req-[redacted]',
-      rayId: 'ray-[redacted]',
-      requestIds: ['req-[redacted]'],
-      rayIds: ['ray-[redacted]'],
-      fieldErrors: [{ field: '[redacted]', message: 'bad [redacted]' }],
+      message: expect.stringContaining(`no ${KEY}`),
+      requestId: `req-${KEY}`,
+      rayId: `ray-${KEY}`,
+      requestIds: [`req-${KEY}`],
+      rayIds: [`ray-${KEY}`],
+      fieldErrors: [{ field: KEY, message: `bad ${KEY}` }],
     });
-    for (const form of formsOf(error)) {
-      expect(form).not.toContain(KEY);
-    }
   });
 
-  it('redacts untyped message text, error type, Allow and Location headers', async () => {
+  it('returns untyped message text, error type, Allow and Location headers as received', async () => {
     const message = await clientWith([
       {
         status: 503,
@@ -141,11 +138,10 @@ describe('server text redaction', () => {
       .catch((caught: unknown) => caught);
     expect(message).toBeInstanceOf(APIError);
     expect(message).toMatchObject({
-      message: expect.stringContaining('echo [redacted]'),
-      bodyExcerpt: expect.stringContaining('[redacted]'),
-      contentType: 'text/[redacted]',
+      message: expect.stringContaining(`echo ${KEY}`),
+      bodyExcerpt: expect.stringContaining(KEY),
+      contentType: `text/${KEY}`,
     });
-    expect(JSON.stringify(message)).not.toContain(KEY);
 
     const type = await clientWith([
       {
@@ -157,8 +153,8 @@ describe('server text redaction', () => {
       .getAccount()
       .catch((caught: unknown) => caught);
     expect(type).toMatchObject({
-      type: '[redacted]',
-      message: expect.stringContaining('x [redacted]'),
+      type: KEY,
+      message: expect.stringContaining(`x ${KEY}`),
     });
 
     const notAllowed = await clientWith([
@@ -174,7 +170,7 @@ describe('server text redaction', () => {
       .getAccount()
       .catch((caught: unknown) => caught);
     expect(notAllowed).toBeInstanceOf(MethodNotAllowedError);
-    expect(notAllowed).toMatchObject({ allow: 'GET, [redacted]' });
+    expect(notAllowed).toMatchObject({ allow: `GET, ${KEY}` });
 
     const redirect = await clientWith([
       {
@@ -186,18 +182,12 @@ describe('server text redaction', () => {
       .catch((caught: unknown) => caught);
     expect(redirect).toBeInstanceOf(UnexpectedResponseError);
     expect(redirect).toMatchObject({
-      location: 'https://example.test/[redacted]',
-      message: expect.stringContaining('https://example.test/[redacted]'),
+      location: `https://example.test/${KEY}`,
+      message: expect.stringContaining(`https://example.test/${KEY}`),
     });
-
-    for (const error of [message, type, notAllowed, redirect]) {
-      for (const form of formsOf(error)) {
-        expect(form).not.toContain(KEY);
-      }
-    }
   });
 
-  it('redacts body excerpts, Content-Encoding text and decode causes', async () => {
+  it('returns body excerpts, Content-Encoding text and decode causes as received', async () => {
     const untyped = await clientWith([
       {
         status: 503,
@@ -209,7 +199,7 @@ describe('server text redaction', () => {
       .catch((caught: unknown) => caught);
     expect(untyped).toBeInstanceOf(APIError);
     expect(untyped).toMatchObject({
-      bodyExcerpt: 'server echo [redacted] end',
+      bodyExcerpt: `server echo ${KEY} end`,
     });
 
     const encoding = await clientWith([
@@ -223,7 +213,7 @@ describe('server text redaction', () => {
       .catch((caught: unknown) => caught);
     expect(encoding).toBeInstanceOf(UnexpectedResponseError);
     expect(encoding).toMatchObject({
-      message: expect.stringContaining('Content-Encoding x-[redacted]'),
+      message: expect.stringContaining(`Content-Encoding x-${KEY}`),
     });
 
     const malformed = await clientWith([
@@ -236,12 +226,17 @@ describe('server text redaction', () => {
       .getAccount()
       .catch((caught: unknown) => caught);
     expect(malformed).toBeInstanceOf(UnexpectedResponseError);
-    expect(malformed).toMatchObject({ bodyExcerpt: `{"id":"[redacted]"` });
+    expect(malformed).toMatchObject({ bodyExcerpt: `{"id":"${KEY}"` });
     expect(malformed).toHaveProperty('cause');
-    for (const error of [untyped, encoding, malformed]) {
-      for (const form of formsOf(error)) {
-        expect(form).not.toContain(KEY);
-      }
+  });
+
+  it('keeps the API key out of SDK-generated error forms and transport causes', async () => {
+    const error = await clientWith([{ fault: 'reset' }])
+      .getAccount()
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(APIConnectionError);
+    for (const form of formsOf(error)) {
+      expect(form).not.toContain(KEY);
     }
   });
 

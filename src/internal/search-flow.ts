@@ -1,10 +1,9 @@
-import type { Search } from '../models.ts';
+import { type Search, withSearchMeta } from '../models.ts';
 import type { SearchInputs, SearchOptions } from '../options.ts';
 import type { Outcome, SearchState } from './call.ts';
 import { DecodeError, decodeAccount, decodePage, decodeSearch, parseJson } from './decode.ts';
 import { ASYNC_FIRST_MARGIN, SERVER_SYNCHRONOUS_WAIT } from './defaults.ts';
 import { deletedError, waitTimeoutError } from './failures.ts';
-import type { SearchModel } from './model-classes.ts';
 import type { Bound } from './policy.ts';
 import type { RequestErrors } from './request-errors.ts';
 
@@ -105,7 +104,7 @@ export function readPage(errors: RequestErrors, outcome: Outcome): ReturnType<ty
  * @param outcome - The successful response.
  * @returns The search.
  */
-export function readSearch(errors: RequestErrors, outcome: Outcome): SearchModel {
+export function readSearch(errors: RequestErrors, outcome: Outcome): Search {
   return decodeOrUnexpected(errors, outcome, (wire) => decodeSearch(wire, outcome.meta));
 }
 
@@ -128,7 +127,7 @@ export function startedSearch(
     state.ambiguous ? state.idempotencyKey : null,
   );
   const retryAfter = errors.retryAfter(outcome.reply);
-  if (search.isDeleted) {
+  if (search.deleted) {
     if (!wait) {
       return { search, finished: true };
     }
@@ -138,7 +137,6 @@ export function startedSearch(
       meta,
       whileWaiting: false,
       retryAfter,
-      secret: errors.secret,
     });
   }
   state.started(search, meta, retryAfter);
@@ -159,16 +157,15 @@ export function polledSearch(
   const search = readSearch(errors, outcome);
   const retryAfter = errors.retryAfter(outcome.reply);
   const completedMeta = { ...meta, replayed: state.replayed };
-  const updated = search.withMeta(completedMeta);
+  const updated = withSearchMeta(search, completedMeta);
   state.polled(updated, completedMeta, retryAfter);
-  if (updated.isDeleted) {
+  if (updated.deleted) {
     throw deletedError(updated.id, {
       key: state.idempotencyKey,
       identity: exchange.identity(),
       meta: completedMeta,
       whileWaiting: true,
       retryAfter,
-      secret: errors.secret,
     });
   }
   if (!updated.isComplete) {
@@ -178,13 +175,12 @@ export function polledSearch(
 }
 
 /** Builds the error of a wait that outlived its bound. */
-export function waitTimedOut(state: SearchState, searchId: string, secret = ''): Error {
+export function waitTimedOut(state: SearchState, searchId: string): Error {
   return waitTimeoutError(searchId, {
     key: state.idempotencyKey,
     lastSearch: state.lastSearch,
     identity: state.lastIdentity,
     meta: state.lastMeta,
     retryAfter: state.lastRetryAfter,
-    secret,
   });
 }

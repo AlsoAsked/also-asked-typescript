@@ -85,8 +85,8 @@ export function withSeams<T>(seams: Seams, build: () => T): T {
  *
  * @remarks
  * A client is immutable after construction and safe to share. Live or sandbox is inferred from the key's prefix
- * (`aa-live-` or `aa-sandbox-`). The key never appears in a message, string or JSON form of the client or an
- * error. Server-side only: Node.js, Bun, Deno and Cloudflare Workers.
+ * (`aa-live-` or `aa-sandbox-`). The key never appears in SDK-generated messages, logs or serialised forms.
+ * Server-side only: Node.js, Bun, Deno and Cloudflare Workers.
  *
  * @public
  */
@@ -118,7 +118,7 @@ export class AlsoAskedClient {
     this.#config = makeConfig(apiKey, given);
     seams.observeConfig?.(this.#config);
     this.#seams = seams;
-    this.#errors = new RequestErrors(this.#config.apiKey);
+    this.#errors = new RequestErrors();
     this.#loop = new RetryLoop(
       new Transport(this.#config, seams),
       this.#errors,
@@ -703,12 +703,12 @@ export class AlsoAskedClient {
       }
       if (!firstGet) {
         if (waitBound.expired()) {
-          throw waitTimedOut(state, searchId, this.#config.apiKey);
+          throw waitTimedOut(state, searchId);
         }
         const { sleep, cut } = boundedDelay(gap, [waitBound]);
         await seams.sleep(sleep, signal);
         if (cut) {
-          throw waitTimedOut(state, searchId, this.#config.apiKey);
+          throw waitTimedOut(state, searchId);
         }
       }
       const outcome = await this.#send(

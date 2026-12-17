@@ -59,7 +59,7 @@ function missingExamples(files: readonly string[]): string[] {
   const missing: string[] = [];
   for (const name of documentedNames()) {
     const declaration = new RegExp(
-      `/\\*\\*((?:(?!\\*/)[\\s\\S])*)\\*/\\s*\\n\\s*(?:export )?(?:static |readonly |async \\*?|function \\*?)*${name}\\b\\s*[(:<]`,
+      `/\\*\\*((?:(?!\\*/)[\\s\\S])*)\\*/\\s*\\n\\s*(?:export\\s+)?(?:(?:static|readonly|async|function|get|set)\\s+|\\*\\s*)*${name}\\b\\s*[(:<]`,
       'gu',
     );
     let matches = 0;

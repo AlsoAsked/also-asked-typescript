@@ -54,12 +54,34 @@ export interface ResponseMeta {
   readonly replayed: boolean;
 }
 
+const COMPLETE_STATUSES: ReadonlySet<string> = new Set(['success', 'no_results', 'error']);
+const RUNNING_STATUSES: ReadonlySet<string> = new Set([
+  'queueing',
+  'pending',
+  'running',
+  'fetching',
+]);
+const QUERIES_PRESENT = new WeakMap<Search, boolean>();
+const ACCOUNT_DETAILS = new WeakMap<Account, { readonly name: string; readonly email: string }>();
+
+function defineMeta(target: object, meta: ResponseMeta | null): void {
+  // Metadata is excluded from equality and from JSON, so it is not enumerable.
+  Object.defineProperty(target, 'meta', { value: meta, enumerable: false });
+}
+
+function* descendants(results: readonly Result[]): IterableIterator<Result> {
+  for (const result of results) {
+    yield result;
+    yield* result.resultsDepthFirst();
+  }
+}
+
 /**
  * One question in the results tree.
  *
  * @public
  */
-export interface Result {
+export class Result {
   /** The question. */
   readonly question: string;
   /** The question's position in the tree, from the root. */
@@ -78,6 +100,20 @@ export interface Result {
   readonly aiOverviewPageTitles: readonly string[];
   /** The child questions. */
   readonly results: readonly Result[];
+
+  /** @internal */
+  constructor(fields: Omit<Result, 'resultsDepthFirst'>) {
+    this.question = fields.question;
+    this.position = fields.position;
+    this.answerExcerpt = fields.answerExcerpt;
+    this.answerHref = fields.answerHref;
+    this.answerPageTitle = fields.answerPageTitle;
+    this.aiOverview = fields.aiOverview;
+    this.aiOverviewHrefs = fields.aiOverviewHrefs;
+    this.aiOverviewPageTitles = fields.aiOverviewPageTitles;
+    this.results = fields.results;
+  }
+
   /**
    * Yields this question's children and their descendants, depth first (pre-order).
    *
@@ -90,7 +126,9 @@ export interface Result {
    * }
    * ```
    */
-  resultsDepthFirst(): IterableIterator<Result>;
+  *resultsDepthFirst(): IterableIterator<Result> {
+    yield* descendants(this.results);
+  }
 }
 
 /**
@@ -98,7 +136,7 @@ export interface Result {
  *
  * @public
  */
-export interface Query {
+export class Query {
   /**
    * The term as the server stored it, with whitespace and invisible characters removed from the start and end;
    * match queries to terms by this field, not by position.
@@ -115,6 +153,16 @@ export interface Query {
    * have none.
    */
   readonly results: readonly Result[];
+
+  /** @internal */
+  constructor(fields: Omit<Query, 'isSuccess' | 'resultsDepthFirst'>) {
+    this.term = fields.term;
+    this.status = fields.status;
+    this.languageFallback = fields.languageFallback;
+    this.regionFallback = fields.regionFallback;
+    this.results = fields.results;
+  }
+
   /**
    * Whether `status` is `success`.
    *
@@ -125,7 +173,10 @@ export interface Query {
    * }
    * ```
    */
-  readonly isSuccess: boolean;
+  get isSuccess(): boolean {
+    return this.status === 'success';
+  }
+
   /**
    * Yields every question of the term, depth first (pre-order).
    *
@@ -138,7 +189,9 @@ export interface Query {
    * }
    * ```
    */
-  resultsDepthFirst(): IterableIterator<Result>;
+  *resultsDepthFirst(): IterableIterator<Result> {
+    yield* descendants(this.results);
+  }
 }
 
 /**
@@ -146,7 +199,7 @@ export interface Query {
  *
  * @public
  */
-export interface Search {
+export class Search {
   /** The search ID. */
   readonly id: string;
   /** The language code, or `null` on a deleted search. */
@@ -172,7 +225,31 @@ export interface Search {
   /** One query per term; empty until the search is complete, and on a deleted search. */
   readonly queries: readonly Query[];
   /** Metadata of the last response, or `null` on a search parsed from a webhook. */
-  readonly meta: ResponseMeta | null;
+  declare readonly meta: ResponseMeta | null;
+
+  /** @internal */
+  constructor(
+    fields: Omit<Search, 'queries' | 'meta' | 'isComplete' | 'resultsDepthFirst'>,
+    queries: readonly Query[],
+    queriesPresent: boolean,
+    meta: ResponseMeta | null,
+  ) {
+    this.id = fields.id;
+    this.language = fields.language;
+    this.region = fields.region;
+    this.coordinates = fields.coordinates;
+    this.status = fields.status;
+    this.deleted = fields.deleted;
+    this.depth = fields.depth;
+    this.cached = fields.cached;
+    this.createdAt = fields.createdAt;
+    this.updatedAt = fields.updatedAt;
+    this.cachedAt = fields.cachedAt;
+    this.queries = queries;
+    defineMeta(this, meta);
+    QUERIES_PRESENT.set(this, queriesPresent);
+  }
+
   /**
    * Whether the search is complete: `success`, `no_results` or `error`.
    *
@@ -183,18 +260,16 @@ export interface Search {
    * }
    * ```
    */
-  readonly isComplete: boolean;
-  /**
-   * Whether the search was deleted.
-   *
-   * @example
-   * ```ts
-   * if (search.isDeleted) {
-   *   console.log(`${search.id} was deleted`);
-   * }
-   * ```
-   */
-  readonly isDeleted: boolean;
+  get isComplete(): boolean {
+    if (this.status !== null && COMPLETE_STATUSES.has(this.status)) {
+      return true;
+    }
+    if (this.status !== null && RUNNING_STATUSES.has(this.status)) {
+      return false;
+    }
+    return QUERIES_PRESENT.get(this) ?? false;
+  }
+
   /**
    * Yields every question of every query, depth first (pre-order).
    *
@@ -207,7 +282,16 @@ export interface Search {
    * }
    * ```
    */
-  resultsDepthFirst(): IterableIterator<Result>;
+  *resultsDepthFirst(): IterableIterator<Result> {
+    for (const query of this.queries) {
+      yield* query.resultsDepthFirst();
+    }
+  }
+}
+
+/** Returns a copy of a search with other metadata. Internal to the decoder and wait loop. */
+export function withSearchMeta(search: Search, meta: ResponseMeta | null): Search {
+  return new Search(search, search.queries, QUERIES_PRESENT.get(search) ?? false, meta);
 }
 
 /**
@@ -215,7 +299,7 @@ export interface Search {
  *
  * @public
  */
-export interface SearchSummary {
+export class SearchSummary {
   /** The search ID. */
   readonly id: string;
   /** The language code, or `null` on a deleted search. */
@@ -240,19 +324,22 @@ export interface SearchSummary {
   readonly cachedAt: Date | null;
   /** The search's terms. */
   readonly terms: readonly string[];
-  /**
-   * Whether the search was deleted.
-   *
-   * @example
-   * ```ts
-   * for await (const summary of client.iterateSearches()) {
-   *   if (summary.isDeleted) {
-   *     console.log(`${summary.id} was deleted`);
-   *   }
-   * }
-   * ```
-   */
-  readonly isDeleted: boolean;
+
+  /** @internal */
+  constructor(fields: Omit<SearchSummary, 'terms'>, terms: readonly string[]) {
+    this.id = fields.id;
+    this.language = fields.language;
+    this.region = fields.region;
+    this.coordinates = fields.coordinates;
+    this.status = fields.status;
+    this.deleted = fields.deleted;
+    this.depth = fields.depth;
+    this.cached = fields.cached;
+    this.createdAt = fields.createdAt;
+    this.updatedAt = fields.updatedAt;
+    this.cachedAt = fields.cachedAt;
+    this.terms = terms;
+  }
 }
 
 /**
@@ -260,7 +347,7 @@ export interface SearchSummary {
  *
  * @public
  */
-export interface SearchPage {
+export class SearchPage {
   /** The page's searches, newest first. */
   readonly results: readonly SearchSummary[];
   /** The number of searches in the history. */
@@ -268,7 +355,15 @@ export interface SearchPage {
   /** The page number. */
   readonly page: number;
   /** Metadata of the response. */
-  readonly meta: ResponseMeta;
+  declare readonly meta: ResponseMeta;
+
+  /** @internal */
+  constructor(results: readonly SearchSummary[], total: number, page: number, meta: ResponseMeta) {
+    this.results = results;
+    this.total = total;
+    this.page = page;
+    defineMeta(this, meta);
+  }
 }
 
 /**
@@ -276,13 +371,9 @@ export interface SearchPage {
  *
  * @public
  */
-export interface Account {
+export class Account {
   /** The account ID. */
   readonly id: string;
-  /** The account's name. */
-  readonly name: string;
-  /** The account's email address. */
-  readonly email: string;
   /** The account's plan. */
   readonly planType: PlanType;
   /** The spendable total: `planCredits` plus `payAsYouGoCredits`. */
@@ -296,7 +387,36 @@ export interface Account {
   /** When the account was registered. */
   readonly registeredAt: Date;
   /** Metadata of the response. */
-  readonly meta: ResponseMeta;
+  declare readonly meta: ResponseMeta;
+
+  /** @internal */
+  constructor(
+    fields: Omit<Account, 'meta' | 'name' | 'email'> & {
+      readonly name: string;
+      readonly email: string;
+    },
+    meta: ResponseMeta,
+  ) {
+    this.id = fields.id;
+    this.planType = fields.planType;
+    this.credits = fields.credits;
+    this.planCredits = fields.planCredits;
+    this.payAsYouGoCredits = fields.payAsYouGoCredits;
+    this.creditsResetAt = fields.creditsResetAt;
+    this.registeredAt = fields.registeredAt;
+    ACCOUNT_DETAILS.set(this, { name: fields.name, email: fields.email });
+    defineMeta(this, meta);
+  }
+
+  /** The account's name. */
+  get name(): string {
+    return ACCOUNT_DETAILS.get(this)?.name ?? '';
+  }
+
+  /** The account's email address. */
+  get email(): string {
+    return ACCOUNT_DETAILS.get(this)?.email ?? '';
+  }
 }
 
 /**
@@ -316,7 +436,7 @@ export interface FieldError {
  *
  * @public
  */
-export interface WebhookEvent {
+export class WebhookEvent {
   /** The event ID, the same on every retry of a delivery. */
   readonly eventId: string;
   /** The body's format, always `v1.1`. */
@@ -327,4 +447,19 @@ export interface WebhookEvent {
   readonly environment: Environment | null;
   /** The search, the same type `getSearch` returns, with `meta` set to `null`. */
   readonly search: Search;
+
+  /** @internal */
+  constructor(
+    eventId: string,
+    format: WebhookFormat,
+    type: WebhookEventType | null,
+    environment: Environment | null,
+    search: Search,
+  ) {
+    this.eventId = eventId;
+    this.format = format;
+    this.type = type;
+    this.environment = environment;
+    this.search = search;
+  }
 }

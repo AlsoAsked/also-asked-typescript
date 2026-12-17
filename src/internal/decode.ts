@@ -1,20 +1,14 @@
-import type {
-  Coordinates,
-  FieldError,
+import {
+  Account,
+  type Coordinates,
+  type FieldError,
   Query,
-  ResponseMeta,
+  type ResponseMeta,
   Result,
+  Search,
+  SearchPage,
   SearchSummary,
 } from '../models.ts';
-import {
-  AccountModel,
-  QueryModel,
-  ResultModel,
-  type SearchFields,
-  SearchModel,
-  SearchPageModel,
-  SearchSummaryModel,
-} from './model-classes.ts';
 
 export type JsonObject = Readonly<Record<string, unknown>>;
 
@@ -101,7 +95,7 @@ function asDate(value: unknown): Date | null {
 
 function decodeResult(wire: unknown): Result {
   const data = isObject(wire) ? wire : {};
-  return new ResultModel({
+  return new Result({
     question: asText(data['question']),
     position: asList(data['position']).map((item) => asInt32(item) ?? 0),
     answerExcerpt: asOptionalText(data['answer_excerpt']),
@@ -116,7 +110,7 @@ function decodeResult(wire: unknown): Result {
 
 function decodeQuery(wire: unknown): Query {
   const data = isObject(wire) ? wire : {};
-  return new QueryModel({
+  return new Query({
     term: asText(data['term']),
     status: asText(data['status']),
     languageFallback: asBoolean(data['language_fallback']),
@@ -130,6 +124,8 @@ function decodeCoordinates(data: JsonObject): Coordinates | null {
   const longitude = asNumber(data['longitude']);
   return latitude === null || longitude === null ? null : { latitude, longitude };
 }
+
+type SearchFields = Omit<Search, 'queries' | 'meta' | 'isComplete' | 'resultsDepthFirst'>;
 
 function searchFields(data: JsonObject, id: string): SearchFields {
   return {
@@ -163,13 +159,13 @@ export function requireObject(wire: unknown): JsonObject {
  * @param meta - The response metadata to attach.
  * @returns The search.
  */
-export function decodeSearch(wire: unknown, meta: ResponseMeta | null): SearchModel {
+export function decodeSearch(wire: unknown, meta: ResponseMeta | null): Search {
   const data = requireObject(wire);
   const id = data['id'];
   if (typeof id !== 'string') {
     throw new DecodeError('response has no search id');
   }
-  return new SearchModel(
+  return new Search(
     searchFields(data, id),
     asList(data['queries']).map(decodeQuery),
     data['queries'] !== null && data['queries'] !== undefined,
@@ -183,7 +179,7 @@ function decodeSearchSummary(wire: unknown): SearchSummary {
   if (typeof id !== 'string') {
     throw new DecodeError('response has no search id');
   }
-  return new SearchSummaryModel(
+  return new SearchSummary(
     searchFields(data, id),
     asList(data['terms']).map((item) => asText(item)),
   );
@@ -196,13 +192,13 @@ function decodeSearchSummary(wire: unknown): SearchSummary {
  * @param meta - The response metadata to attach.
  * @returns The account.
  */
-export function decodeAccount(wire: unknown, meta: ResponseMeta): AccountModel {
+export function decodeAccount(wire: unknown, meta: ResponseMeta): Account {
   const data = requireObject(wire);
   const id = data['id'];
   if (typeof id !== 'string') {
     throw new DecodeError('response has no account id');
   }
-  return new AccountModel(
+  return new Account(
     {
       id,
       name: asText(data['name']),
@@ -226,9 +222,9 @@ export function decodeAccount(wire: unknown, meta: ResponseMeta): AccountModel {
  * @param meta - The response metadata to attach.
  * @returns The page.
  */
-export function decodePage(wire: unknown, meta: ResponseMeta): SearchPageModel {
+export function decodePage(wire: unknown, meta: ResponseMeta): SearchPage {
   const data = requireObject(wire);
-  return new SearchPageModel(
+  return new SearchPage(
     asList(data['results']).map(decodeSearchSummary),
     asInt64(data['total']) ?? 0,
     asInt64(data['page']) ?? 0,

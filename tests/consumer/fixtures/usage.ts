@@ -145,7 +145,7 @@ export async function walk(): Promise<number> {
     maxRetries: undefined,
     maxRetryWait: undefined,
   })) {
-    if (!summary.isDeleted) {
+    if (!summary.deleted) {
       count += summary.terms.length;
     }
   }

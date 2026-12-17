@@ -82,11 +82,11 @@ function query(value: Json): Json {
 function modelKind(value: Json): string {
   const name = (value.constructor as { name?: string }).name ?? '';
   const kinds: Record<string, string> = {
-    SearchModel: 'search',
-    SearchSummaryModel: 'summary',
-    SearchPageModel: 'page',
-    AccountModel: 'account',
-    WebhookEventModel: 'event',
+    Search: 'search',
+    SearchSummary: 'summary',
+    SearchPage: 'page',
+    Account: 'account',
+    WebhookEvent: 'event',
   };
   return kinds[name] ?? 'plain';
 }
@@ -111,11 +111,10 @@ export function normaliseValue(value: Json, kind?: string): Json {
         ...searchBase(value),
         queries: (value.queries as Json[]).map(query),
         isComplete: value.isComplete,
-        isDeleted: value.isDeleted,
         resultsDepthFirst: descendantPositions(value),
       };
     case 'summary':
-      return { ...searchBase(value), terms: [...value.terms], isDeleted: value.isDeleted };
+      return { ...searchBase(value), terms: [...value.terms] };
     case 'page':
       return {
         results: (value.results as Json[]).map((item) => normaliseValue(item, 'summary')),

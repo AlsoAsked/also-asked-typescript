@@ -5,13 +5,18 @@
 ```ts
 
 // @public
-export interface Account {
+export class Account {
+    // @internal
+    constructor(fields: Omit<Account, "meta" | "name" | "email"> & {
+        readonly name: string;
+        readonly email: string;
+    }, meta: ResponseMeta);
     readonly credits: number;
     readonly creditsResetAt: Date;
-    readonly email: string;
+    get email(): string;
     readonly id: string;
     readonly meta: ResponseMeta;
-    readonly name: string;
+    get name(): string;
     readonly payAsYouGoCredits: number;
     readonly planCredits: number;
     readonly planType: PlanType;
@@ -249,8 +254,10 @@ export const PlanType: {
 export type PlanType = (typeof PlanType)[keyof typeof PlanType] | (string & {});
 
 // @public
-export interface Query {
-    readonly isSuccess: boolean;
+export class Query {
+    // @internal
+    constructor(fields: Omit<Query, "isSuccess" | "resultsDepthFirst">);
+    get isSuccess(): boolean;
     readonly languageFallback: boolean | null;
     readonly regionFallback: boolean | null;
     readonly results: readonly Result[];
@@ -533,7 +540,9 @@ export interface ResponseMeta {
 }
 
 // @public
-export interface Result {
+export class Result {
+    // @internal
+    constructor(fields: Omit<Result, "resultsDepthFirst">);
     readonly aiOverview: boolean;
     readonly aiOverviewHrefs: readonly string[];
     readonly aiOverviewPageTitles: readonly string[];
@@ -547,7 +556,9 @@ export interface Result {
 }
 
 // @public
-export interface Search {
+export class Search {
+    // @internal
+    constructor(fields: Omit<Search, "queries" | "meta" | "isComplete" | "resultsDepthFirst">, queries: readonly Query[], queriesPresent: boolean, meta: ResponseMeta | null);
     readonly cached: boolean | null;
     readonly cachedAt: Date | null;
     readonly coordinates: Coordinates | null;
@@ -555,8 +566,7 @@ export interface Search {
     readonly deleted: boolean;
     readonly depth: number | null;
     readonly id: string;
-    readonly isComplete: boolean;
-    readonly isDeleted: boolean;
+    get isComplete(): boolean;
     readonly language: Language | null;
     readonly meta: ResponseMeta | null;
     readonly queries: readonly Query[];
@@ -600,7 +610,9 @@ export class SearchOutcomeUnknownError extends AlsoAskedError {
 }
 
 // @public
-export interface SearchPage {
+export class SearchPage {
+    // @internal
+    constructor(results: readonly SearchSummary[], total: number, page: number, meta: ResponseMeta);
     readonly meta: ResponseMeta;
     readonly page: number;
     readonly results: readonly SearchSummary[];
@@ -622,7 +634,9 @@ export const SearchStatus: {
 export type SearchStatus = (typeof SearchStatus)[keyof typeof SearchStatus] | (string & {});
 
 // @public
-export interface SearchSummary {
+export class SearchSummary {
+    // @internal
+    constructor(fields: Omit<SearchSummary, "terms">, terms: readonly string[]);
     readonly cached: boolean | null;
     readonly cachedAt: Date | null;
     readonly coordinates: Coordinates | null;
@@ -630,7 +644,6 @@ export interface SearchSummary {
     readonly deleted: boolean;
     readonly depth: number | null;
     readonly id: string;
-    readonly isDeleted: boolean;
     readonly language: Language | null;
     readonly region: Region | null;
     readonly status: SearchStatus | null;
@@ -683,7 +696,9 @@ export class WebhookBodyTooLargeError extends AlsoAskedError {
 }
 
 // @public
-export interface WebhookEvent {
+export class WebhookEvent {
+    // @internal
+    constructor(eventId: string, format: WebhookFormat, type: WebhookEventType | null, environment: Environment | null, search: Search);
     readonly environment: Environment | null;
     readonly eventId: string;
     readonly format: WebhookFormat;
