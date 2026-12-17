@@ -58,7 +58,8 @@ export interface ClientOptions {
   /**
    * A logging hook for human-readable diagnostics. The SDK calls it synchronously with one string per request
    * attempt, retry or response, with delays in whole milliseconds; the message never contains the API key, a
-   * webhook signing key, a request body or a response body. Exceptions it throws are caught and dropped.
+   * webhook signing key, a request body or a response body. Exceptions it throws are caught and dropped. An async
+   * logger is not awaited, and a rejection from its returned promise is dropped.
    */
   readonly logger?: ((message: string) => void) | undefined;
   /**
