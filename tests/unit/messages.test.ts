@@ -24,7 +24,7 @@ describe('error messages', () => {
     expect((two as Error).message).toContain('after 2 attempts.');
   });
 
-  it('lists request IDs in order, and falls back to the Ray ID or last response time', async () => {
+  it('lists request IDs in order, then falls back to the Ray ID or a plain no-ID sentence', async () => {
     const withIds = scripted(
       [
         {
@@ -47,22 +47,16 @@ describe('error messages', () => {
       maxRetries: 0,
     });
     const ray = await withRay.client.getAccount().catch((caught: unknown) => caught);
-    expect((ray as Error).message).toContain(
-      'No request ID; Ray ID ray-a, last response at 2026-12-01T12:00:00Z, GET /account.',
-    );
+    expect((ray as Error).message).toContain('No request ID; Ray ID ray-a, GET /account.');
 
     const plain = scripted([{ status: 503, body: 'down' }], { maxRetries: 0 });
     const lastResponse = await plain.client.getAccount().catch((caught: unknown) => caught);
-    expect((lastResponse as Error).message).toContain(
-      'No request ID; last response at 2026-12-01T12:00:00Z, GET /account.',
-    );
+    expect((lastResponse as Error).message).toContain('No request ID, GET /account.');
 
     const reset = scripted([{ fault: 'reset' }], { maxRetries: 0 });
     const noResponse = await reset.client.getAccount().catch((caught: unknown) => caught);
     expect(noResponse).toBeInstanceOf(APIConnectionError);
-    expect((noResponse as Error).message).toContain(
-      'No response; last attempt sent at 2026-12-01T12:00:00Z, GET /account.',
-    );
+    expect((noResponse as Error).message).toContain('No request ID, GET /account.');
 
     const notSent = scripted([]);
     const none = await notSent.client

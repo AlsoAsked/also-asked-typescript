@@ -167,7 +167,9 @@ app.listen(Number(process.env['PORT'] ?? 3000));
   body created through API v1 is refused as `WebhookMalformedBodyError`; this SDK decodes v1.1 bodies only.
 - An event carries the whole search, so a large search is a large request: about 250 MB for 1,000 terms at depth 3.
   `express.raw()` refuses a body over its `limit` (`100kb` by default) before your code runs. Raise it, as the handler
-  does, or pass `notifyWebhooks: false` for large searches and collect them with `getSearch()`.
+  does, or pass `notifyWebhooks: false` for large searches and collect them with `getSearch()`. The request form of
+  `verifyWebhook(request, signingKey)` caps the body at 32 MiB by default; pass `maxBodyBytes` for a larger event, or
+  use the raw-bytes form, which has no cap.
 - In Express, register the route before a global `app.use(express.json())`, so the route gets the raw bytes and the
   JSON parser's own limit doesn't reject the request.
 
@@ -269,11 +271,12 @@ console.log(`Credits: ${account.credits}`);
 | Option | Default | What it does |
 |---|---|---|
 | `environment` | from the key | Insist on `Environment.SANDBOX` or `Environment.LIVE`; a key for the other one throws. Use it in tests. |
-| `requestTimeout` | 30,000, or 130,000 for `performSearch()` | How long each attempt may take, including reading the response body. |
+| `requestTimeout` | 130,000 | The total time each attempt may take, including reading the response body. |
 | `maxRetries` | 2 | Automatic retries. 0 turns them off. |
 | `maxRetryWait` | 60,000 | The longest rate-limit wait the SDK sleeps through before it throws instead. |
 | `httpClient` | the global `fetch` | Your own `fetch`, also accepted as `fetch`; pass only one of the two. Pass on the options it is called with: they turn redirects off, and a redirect would send your API key to another host. |
-| `logger` | none | A hook called with each request attempt, retry and response message, never with the API key. |
+| `logger` | none | A hook called with each request attempt, retry and response message, never with the API key or a body. Exceptions it throws are dropped. |
+| `dangerouslyAllowBrowser` | `false` | Allows construction in a browser-like environment such as jsdom or happy-dom. Never turn it on in browser code. |
 | `baseUrl` | from the key | Another server, such as a mock. `fromEnv()` also reads `ALSOASKED_BASE_URL`. |
 | `userAgentSuffix` | none | Text added to the `User-Agent` header. |
 

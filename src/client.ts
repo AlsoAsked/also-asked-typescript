@@ -20,8 +20,7 @@ import {
   ITERATE_SEARCHES_COUNT,
   POLL_GAPS,
   POLL_INTERVAL,
-  REQUEST_TIMEOUT_OTHER,
-  REQUEST_TIMEOUT_SYNC_POST,
+  REQUEST_TIMEOUT,
   START_SEARCH_CONFLICT_BUDGET,
   WAIT_TIMEOUT,
 } from './internal/defaults.ts';
@@ -62,6 +61,8 @@ const SEARCH_OPTION_NAMES = [
   'maxRetries',
   'maxRetryWait',
 ] as const;
+
+const START_SEARCH_OPTION_NAMES = SEARCH_OPTION_NAMES.filter((name) => name !== 'waitTimeout');
 
 /**
  * Runs a function that constructs a client, so that client takes replacement clocks, timers and randomness.
@@ -168,8 +169,8 @@ export class AlsoAskedClient {
    * Gets the account the API key belongs to.
    *
    * @remarks
-   * Under the defaults it can block for about 2.5 minutes to the last response headers; pass a `signal` to bound
-   * it.
+   * Under the defaults each attempt may take up to 130 seconds, including reading the body; pass a `signal` to
+   * bound the call.
    *
    * @param options - `signal` cancels the call; `requestTimeout`, `maxRetries` and `maxRetryWait` override the
    * client's limits for this call.
@@ -207,8 +208,8 @@ export class AlsoAskedClient {
    * Gets one page of the search history, newest first.
    *
    * @remarks
-   * Under the defaults it can block for about 2.5 minutes to the last response headers; pass a `signal` to bound
-   * it.
+   * Under the defaults each attempt may take up to 130 seconds, including reading the body; pass a `signal` to
+   * bound the call.
    *
    * @param options - `page` (server default 1), `count` (server default 10, 1 to 100), `signal` and the per-call
    * limit overrides.
@@ -269,8 +270,8 @@ export class AlsoAskedClient {
    * Gets a search by ID.
    *
    * @remarks
-   * Under the defaults it can block for about 2.5 minutes to the last response headers, and reading a large
-   * search's body has no total bound except the `signal`.
+   * Under the defaults each attempt may take up to 130 seconds, including reading a large search's body; pass a
+   * `signal` to bound the call.
    *
    * @param searchId - The search ID.
    * @param options - `signal` cancels the call; `requestTimeout`, `maxRetries` and `maxRetryWait` override the
@@ -313,8 +314,8 @@ export class AlsoAskedClient {
    * Deletes a search from the search history.
    *
    * @remarks
-   * Under the defaults it can block for about 2.5 minutes to the last response headers; pass a `signal` to bound
-   * it.
+   * Under the defaults each attempt may take up to 130 seconds, including reading the body; pass a `signal` to
+   * bound the call.
    *
    * @param searchId - The search ID.
    * @param options - `signal` cancels the call; `requestTimeout`, `maxRetries` and `maxRetryWait` override the
@@ -359,8 +360,8 @@ export class AlsoAskedClient {
    *
    * @remarks
    * Unlike the API's operation, this waits: typically 15 to 30 seconds, and up to `waitTimeout` (20 minutes by
-   * default). Its POST alone can block for about 4.2 minutes to the last response headers with one term. In a web
-   * request, use {@link AlsoAskedClient.startSearch} and a webhook. An `AbortSignal` can't be
+   * default). Each attempt may take up to 130 seconds, including reading its body, and its POST alone can take
+   * several attempts with one term. In a web request, use {@link AlsoAskedClient.startSearch} and a webhook. An `AbortSignal` can't be
    * read ahead of time, so to bound a search below about 100 seconds set `waitTimeout` or `requestTimeout`, or use
    * `startSearch` and `waitForSearch`, and pass your own `idempotencyKey`: a key the SDK generated is lost on
    * cancellation unless you read or supplied it. Cancelling neither stops nor refunds the
@@ -414,16 +415,16 @@ export class AlsoAskedClient {
    * costs sandbox credits.
    *
    * @remarks
-   * Under the defaults it can block for about 2.8 minutes to the last response headers (the POST's retries, and up
-   * to 15 seconds of 409 retries). It has no wait bound of its own: `maxRetries`, `maxRetryWait` and that 409 budget
-   * bound it. Get the result from a webhook event or {@link AlsoAskedClient.waitForSearch}.
+   * Under the defaults it can block for several minutes (the POST's retries, each up to 130 seconds including the
+   * body, and up to 15 seconds of 409 retries). It has no wait bound of its own: `maxRetries`, `maxRetryWait` and
+   * that 409 budget bound it. Get the result from a webhook event or {@link AlsoAskedClient.waitForSearch}.
    * Cancelling neither stops nor refunds the search, and a key the SDK generated is lost on cancellation unless you
    * read or supplied it: pass your own `idempotencyKey`. If it raises
    * `SearchOutcomeUnknownError`, the search may have been created and charged: to get it without paying twice,
    * call `performSearch` again with the same terms in the same order, the same options and
    * `idempotencyKey: error.idempotencyKey` before `error.retryBefore`.
-   * A `waitTimeout` isn't an option of this call; JavaScript callers that pass one have it ignored, because a
-   * started search has no wait bound.
+   * A `waitTimeout` isn't an option of this call: passing one raises `InvalidArgumentError`, because a started
+   * search has no wait bound.
    *
    * @param terms - One term or a non-empty list, sent in order and never trimmed or de-duplicated.
    * @param options - The search inputs, `signal` and the per-call `requestTimeout`, `maxRetries` and `maxRetryWait`
@@ -458,7 +459,8 @@ export class AlsoAskedClient {
    * @remarks
    * Sends the first GET at once, then waits 5, 10, 20 and 40 seconds between polls, each counted from the previous
    * response, and then a minute at a time, up to `waitTimeout` (20 minutes by default). `waitTimeout` doesn't cap
-   * the first GET's time to headers or its body read, so a `waitTimeout` of 0 still reads the search once.
+   * the first GET's attempt (its `requestTimeout` and body read), so a `waitTimeout` of 0 still reads the search
+   * once.
    *
    * @param searchId - The search ID.
    * @param options - `waitTimeout`, `signal` and the per-call `requestTimeout`, `maxRetries` and `maxRetryWait`
@@ -507,7 +509,7 @@ export class AlsoAskedClient {
    * Yields every search in the search history, newest first, deleted ones included.
    *
    * @remarks
-   * Each request can block for about 2.5 minutes to the last response headers; `signal` bounds the walk. Items
+   * Each request may take up to 130 seconds including its body under the defaults; `signal` bounds the walk. Items
    * carry no `meta`; to pace a large walk, use {@link AlsoAskedClient.listSearches}. A 429 beyond
    * `maxRetryWait` raises `RateLimitError` with the `page` to resume from.
    *
@@ -605,8 +607,7 @@ export class AlsoAskedClient {
     return await this.#loop.request(
       requestSpec(
         {
-          requestTimeout: requestTimeout ?? REQUEST_TIMEOUT_OTHER,
-          timeoutIsDefault: requestTimeout === null,
+          requestTimeout: requestTimeout ?? REQUEST_TIMEOUT,
           maxRetries: limits.maxRetries ?? this.#config.maxRetries,
           maxRetryWait: limits.maxRetryWait ?? this.#config.maxRetryWait,
         },
@@ -627,7 +628,7 @@ export class AlsoAskedClient {
     mode: 'perform' | 'start',
   ): Promise<Search> {
     const waiting = mode === 'perform';
-    rejectUnknownOptions(options, SEARCH_OPTION_NAMES);
+    rejectUnknownOptions(options, waiting ? SEARCH_OPTION_NAMES : START_SEARCH_OPTION_NAMES);
     const { signal, waitTimeout, requestTimeout, maxRetries, maxRetryWait, ...rest } = options;
     const limits = validateCallLimits({ requestTimeout, maxRetries, maxRetryWait });
     rejectNullInputs(options);
@@ -638,7 +639,7 @@ export class AlsoAskedClient {
         ? this.newIdempotencyKey()
         : validateIdempotencyKey(options.idempotencyKey);
     const coordinates = validateCoordinates(options.coordinates);
-    // Only a call that waits has a wait timeout; `startSearch` ignores one passed from JavaScript.
+    // Only a call that waits has a wait timeout; `startSearch` rejects one passed from JavaScript above.
     const waitLimit = waiting ? validateWaitTimeout(waitTimeout) : undefined;
     const { body, inputs: sent } = searchBody(values, {
       ...rest,
@@ -663,11 +664,7 @@ export class AlsoAskedClient {
         // `startSearch` has no wait bound: `maxRetries`, `maxRetryWait` and its 409 budget bound it.
         waitBound: waiting ? waitBound : null,
         signal,
-        requestTimeout:
-          configuredTimeout ??
-          (waiting && values.length === 1 ? REQUEST_TIMEOUT_SYNC_POST : REQUEST_TIMEOUT_OTHER),
-        timeoutIsDefault:
-          limits.requestTimeout === undefined && this.#config.requestTimeout === null,
+        requestTimeout: configuredTimeout ?? REQUEST_TIMEOUT,
       },
       limits,
     );

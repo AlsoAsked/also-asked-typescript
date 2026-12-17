@@ -147,7 +147,7 @@ export class SearchCall {
    * The POST of a search.
    *
    * @param state - The call's state.
-   * @param asyncDecider - Decides from an attempt's time to headers whether the POST asks for `async: true`.
+   * @param asyncDecider - Decides from an attempt's effective timeout whether the POST asks for `async: true`.
    * @param conflictBound - The 409 budget of a `startSearch`, or null.
    */
   static post(
@@ -186,18 +186,16 @@ export interface RequestSpec {
   /** The JSON body, for a POST. */
   readonly body: Readonly<Record<string, unknown>> | null;
   readonly idempotencyKey: string | null;
-  /** The time to headers of each attempt, in milliseconds. */
+  /** The total timeout of each attempt, including reading the body, in milliseconds. */
   readonly requestTimeout: number;
-  /** Whether `requestTimeout` is the default, which the SDK may shorten for an asynchronous POST. */
-  readonly timeoutIsDefault: boolean;
   readonly maxRetries: number;
   readonly maxRetryWait: number;
   readonly signal: AbortSignal | undefined;
   /** The wait-timeout bound of a `performSearch`, `waitForSearch` or poll. */
   readonly waitBound: Bound | null;
   /**
-   * Whether the first attempt ignores the wait bound: the first GET of `waitForSearch`, whose time to headers and
-   * body read `waitTimeout` doesn't cap. Its later attempts and sleeps are capped as usual.
+   * Whether the first attempt ignores the wait bound: the first GET of `waitForSearch`, whose attempt and body read
+   * `waitTimeout` doesn't cap. Its later attempts and sleeps are capped as usual.
    */
   readonly firstAttemptUnbounded: boolean;
   /** The search POST or poll this request is, or null for any other request. */
@@ -216,10 +214,7 @@ export type RequestInput = Pick<RequestSpec, 'method' | 'path'> &
  * @returns The spec.
  */
 export function requestSpec(
-  defaults: Pick<
-    RequestSpec,
-    'requestTimeout' | 'timeoutIsDefault' | 'maxRetries' | 'maxRetryWait'
-  >,
+  defaults: Pick<RequestSpec, 'requestTimeout' | 'maxRetries' | 'maxRetryWait'>,
   input: RequestInput,
 ): RequestSpec {
   return {

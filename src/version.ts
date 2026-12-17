@@ -1,2 +1,2 @@
 /** The SDK's version, the one place the User-Agent reads it from. */
-export const VERSION = '1.0.1';
+export const VERSION = '2.0.0';

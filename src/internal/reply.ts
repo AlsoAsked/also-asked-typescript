@@ -3,7 +3,6 @@ import { type TypedBody, typedBody } from './decode.ts';
 
 const DIGITS = /^[0-9]+$/u;
 const MONTH_NAME = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/iu;
-const LEADING_ZEROS = /^0+/u;
 const MILLISECONDS_PER_SECOND = 1000;
 /** The longest `Retry-After` delay the SDK uses or reports: 365 days, in seconds (CONTRACT.md, "Rate limits"). */
 const MAX_RETRY_AFTER_SECONDS = 31_536_000;
@@ -19,7 +18,7 @@ const DECODED_ENCODINGS: ReadonlySet<string> = new Set([
 ]);
 
 /** Whether `fetch` decodes every coding in a `Content-Encoding` header value. */
-export function isDecodedEncoding(value: string): boolean {
+function isDecodedEncoding(value: string): boolean {
   const tokens = value.split(',').map((token) => token.trim().toLowerCase());
   return tokens.every((token) => DECODED_ENCODINGS.has(token));
 }
@@ -138,11 +137,12 @@ export function parseRetryAfter(reply: Reply, now: number): number | null {
     return null;
   }
   if (DIGITS.test(value)) {
-    // Read as text, so a value of any length neither overflows nor loses its digits.
-    const digits = value.replace(LEADING_ZEROS, '');
-    return digits.length > String(MAX_RETRY_AFTER_SECONDS).length
-      ? clampDelay(Number.POSITIVE_INFINITY)
-      : clampDelay(Number(digits) * MILLISECONDS_PER_SECOND);
+    // The standard integer parser: a value too large to be a safe integer is unparsable.
+    const seconds = Number.parseInt(value, 10);
+    if (!Number.isSafeInteger(seconds)) {
+      return null;
+    }
+    return clampDelay(seconds * MILLISECONDS_PER_SECOND);
   }
   const retryAt = parseHttpDate(value);
   if (retryAt === null) {

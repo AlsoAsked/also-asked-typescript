@@ -44,7 +44,7 @@ export function searchBody(
  * synchronous wait plus a margin.
  *
  * @param waitBound - The wait-timeout bound.
- * @returns The decider, given the attempt's effective time to headers.
+ * @returns The decider, given the attempt's effective timeout.
  */
 export function asyncDecider(waitBound: Bound): (effectiveTimeout: number) => boolean {
   return (effectiveTimeout) =>

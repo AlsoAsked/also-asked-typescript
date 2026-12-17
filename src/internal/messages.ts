@@ -6,17 +6,6 @@ import {
 
 const MILLISECONDS_PER_MINUTE = 60_000;
 const MILLISECONDS_PER_HOUR = 3_600_000;
-
-/** The request an error belongs to: the facts its request-ID sentence reports. */
-export interface RequestIdentity {
-  readonly requestIds: readonly string[];
-  readonly rayIds: readonly string[];
-  readonly method: string;
-  readonly path: string;
-  readonly lastResponseAt: number | null;
-  readonly lastAttemptAt: number | null;
-}
-
 const MILLISECONDS_SUFFIX = /\.\d{3}Z$/u;
 
 /**
@@ -27,6 +16,16 @@ const MILLISECONDS_SUFFIX = /\.\d{3}Z$/u;
  */
 function rfc3339(milliseconds: number): string {
   return new Date(milliseconds).toISOString().replace(MILLISECONDS_SUFFIX, 'Z');
+}
+
+/** The request an error belongs to: the facts its request-ID sentence reports. */
+export interface RequestIdentity {
+  readonly requestIds: readonly string[];
+  readonly rayIds: readonly string[];
+  readonly method: string;
+  readonly path: string;
+  readonly lastResponseAt: number | null;
+  readonly lastAttemptAt: number | null;
 }
 
 /**
@@ -78,16 +77,12 @@ export function requestSuffix(identity: RequestIdentity): string {
   }
   const rayId = identity.rayIds.at(-1);
   if (rayId !== undefined) {
-    const when = rfc3339(identity.lastResponseAt ?? identity.lastAttemptAt ?? Date.now());
-    return ` No request ID; Ray ID ${rayId}, last response at ${when}, ${where}.`;
-  }
-  if (identity.lastResponseAt !== null) {
-    return ` No request ID; last response at ${rfc3339(identity.lastResponseAt)}, ${where}.`;
+    return ` No request ID; Ray ID ${rayId}, ${where}.`;
   }
   if (identity.lastAttemptAt === null) {
     return ` No request was sent, ${where}.`;
   }
-  return ` No response; last attempt sent at ${rfc3339(identity.lastAttemptAt)}, ${where}.`;
+  return ` No request ID, ${where}.`;
 }
 
 /**

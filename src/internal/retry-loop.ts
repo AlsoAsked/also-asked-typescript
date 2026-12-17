@@ -1,4 +1,5 @@
 import { Exchange, type Outcome, type RequestSpec } from './call.ts';
+import { logMessage, wholeMilliseconds } from './logging.ts';
 import { type Action, type Bound, backoff, boundedDelay, classify } from './policy.ts';
 import type { Reply } from './reply.ts';
 import { metaOf, type RequestErrors } from './request-errors.ts';
@@ -33,7 +34,7 @@ export class RetryLoop {
   }
 
   #log(message: string): void {
-    this.#logger?.(message);
+    logMessage(this.#logger, message);
   }
 
   /**
@@ -174,7 +175,7 @@ export class RetryLoop {
     const { sleep, cut } = ended ? { sleep: 0, cut: true } : boundedDelay(action.delay(), bounds);
     if (!ended) {
       this.#log(
-        `retry ${spec.method} ${spec.path} after ${String(reply.status)} in ${String(sleep)} ms`,
+        `retry ${spec.method} ${spec.path} after ${String(reply.status)} in ${wholeMilliseconds(sleep)} ms`,
       );
       await this.#seams.sleep(sleep, spec.signal);
     }
@@ -204,7 +205,7 @@ export class RetryLoop {
     ]);
     if (!cut) {
       this.#log(
-        `retry ${spec.method} ${spec.path} after ${sent.kind === 'partial' ? String(sent.reply.status) : 'connection error'} in ${String(sleep)} ms`,
+        `retry ${spec.method} ${spec.path} after ${sent.kind === 'partial' ? String(sent.reply.status) : 'connection error'} in ${wholeMilliseconds(sleep)} ms`,
       );
     }
     await this.#seams.sleep(sleep, spec.signal);

@@ -65,6 +65,14 @@ export const withFetchAlias: AlsoAskedClient = new AlsoAskedClient('aa-sandbox-e
     void message;
   },
 });
+// A custom wrapper with no runtime-specific properties fits the SDK's own fetch signature.
+const customFetch = (url: string, init?: RequestInit): Promise<Response> => fetch(url, init);
+export const withCustomFetch: AlsoAskedClient = new AlsoAskedClient('aa-sandbox-example', {
+  httpClient: customFetch,
+});
+export const withBrowserOptOut: AlsoAskedClient = new AlsoAskedClient('aa-sandbox-example', {
+  dangerouslyAllowBrowser: true,
+});
 // @ts-expect-error close() was removed from the client.
 export const noClose: unknown = client.close();
 

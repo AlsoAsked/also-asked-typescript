@@ -1,0 +1,9 @@
+{
+  "name": "alsoasked-runtimes",
+  "private": true,
+  "description": "Runs the packed SDK tarball on Node.js, Bun, Deno and Cloudflare Workers.",
+  "type": "module",
+  "devDependencies": {
+    "miniflare": "4.20260730.0"
+  }
+}

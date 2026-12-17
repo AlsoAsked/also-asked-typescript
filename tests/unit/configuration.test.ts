@@ -110,6 +110,8 @@ describe('configuration', () => {
       { httpClient: null },
       { fetch: null },
       { logger: 'log' },
+      { dangerouslyAllowBrowser: null },
+      { dangerouslyAllowBrowser: 1 },
     ] as never[]) {
       expect(() => new AlsoAskedClient('aa-sandbox-unit0000', options)).toThrow(ConfigurationError);
     }
@@ -137,11 +139,19 @@ describe('configuration', () => {
     expect(() => client.iterateSearches({ limit: 1 } as never)).toThrow(InvalidArgumentError);
   });
 
-  it('refuses to run in a browser', () => {
+  it('refuses to run in a browser unless dangerouslyAllowBrowser is set', () => {
     vi.stubGlobal('window', { document: {} });
     try {
       expect(() => new AlsoAskedClient('aa-sandbox-unit0000')).toThrow(ConfigurationError);
-      expect(() => new AlsoAskedClient('aa-sandbox-unit0000')).toThrow('browser');
+      for (const phrase of ['browser', 'jsdom', 'happy-dom', 'dangerouslyAllowBrowser']) {
+        expect(() => new AlsoAskedClient('aa-sandbox-unit0000')).toThrow(phrase);
+      }
+      expect(
+        () => new AlsoAskedClient('aa-sandbox-unit0000', { dangerouslyAllowBrowser: true }),
+      ).not.toThrow();
+      expect(
+        () => new AlsoAskedClient('aa-sandbox-unit0000', { dangerouslyAllowBrowser: false }),
+      ).toThrow(ConfigurationError);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -155,7 +165,8 @@ describe('configuration', () => {
 
   it('accepts fetch as an alias of httpClient, but not both', async () => {
     let calls = 0;
-    const fakeFetch: typeof fetch = () => {
+    // A plain wrapper, not the runtime's own fetch type: it has no runtime-specific properties.
+    const fakeFetch = (_url: string, _init?: RequestInit): Promise<Response> => {
       calls += 1;
       return Promise.resolve(Response.json(ACCOUNT));
     };
@@ -167,7 +178,7 @@ describe('configuration', () => {
     ).toThrow(ConfigurationError);
   });
 
-  it('logs request attempts, responses and retries without the API key', async () => {
+  it('logs request attempts, responses and retries without the API key or bodies', async () => {
     const messages: string[] = [];
     const { client } = scripted([{ status: 503, body: 'down' }, { body: ACCOUNT }], {
       maxRetries: 1,
@@ -178,15 +189,53 @@ describe('configuration', () => {
     expect(messages.some((message) => message.includes('response'))).toBe(true);
     expect(messages.some((message) => message.includes('retry'))).toBe(true);
     expect(messages.join('\n')).not.toContain('aa-sandbox-unit0000000000000000000000000000');
+    expect(messages.join('\n')).not.toContain('"down"');
   });
 
-  it('does not catch an exception thrown by the logger', async () => {
+  it('logs delays in whole milliseconds', async () => {
+    const messages: string[] = [];
+    const { client } = scripted(
+      [
+        {
+          status: 429,
+          body: { status: 'rate_limit_exceeded', message: 'slow down' },
+          headers: { 'retry-after': '3' },
+        },
+        { body: ACCOUNT },
+      ],
+      { maxRetries: 1, logger: (message) => messages.push(message) },
+      () => ({ random: () => 0.1234 }),
+    );
+    expect((await client.getAccount()).credits).toBe(110);
+    const retry = messages.find((message) => message.startsWith('retry'));
+    expect(retry).toContain('in 3123 ms');
+    expect(retry).not.toMatch(/\d+\.\d+ ms/u);
+  });
+
+  it('catches and drops an exception thrown by the logger', async () => {
     const { client } = scripted([{ body: ACCOUNT }], {
       logger: () => {
         throw new Error('logger failed');
       },
     });
-    await expect(client.getAccount()).rejects.toThrow('logger failed');
+    await expect(client.getAccount()).resolves.toMatchObject({ credits: 110 });
+  });
+
+  it('keeps a created search and its key when the logger throws', async () => {
+    let calls = 0;
+    const { client } = scripted(
+      [{ body: { id: '9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba', status: 'success', queries: [] } }],
+      {
+        logger: () => {
+          calls += 1;
+          throw new Error('logger failed');
+        },
+      },
+    );
+    const search = await client.performSearch('x');
+    expect(calls).toBeGreaterThan(0);
+    expect(search.id).toBe('9J1VrsN0ku2E6xW8M5Xh3zylpfZgIcba');
+    expect(search.meta?.idempotencyKey).toBe('key-1');
   });
 
   it('refuses a negative, NaN or infinite retry option or duration', () => {

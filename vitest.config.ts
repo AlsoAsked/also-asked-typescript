@@ -1,10 +1,9 @@
 import { env } from 'node:process';
 import { defineConfig } from 'vitest/config';
 
-// The coverage floor: COVERAGE_FLOOR (90) percent of lines of the shipped code, with the
-// conformance scenarios included, and COVERAGE_CRITICAL_FLOOR (100) percent of lines of the webhook, retry and
-// error files. CI sets both through the `coverage-floor` block of its workflow. The generated locale constants
-// are data.
+// The coverage floor: COVERAGE_FLOOR (90) percent of lines of the shipped code, with the conformance scenarios
+// included. The webhook, retry and error files need 100 percent. CI sets the floor through the `coverage-floor`
+// block of its workflow. The generated locale constants are data.
 
 /** Reads a percentage from the environment; an empty value is unset, and anything else must be 0 to 100. */
 function percentage(name: string, fallback: number): number {
@@ -20,7 +19,7 @@ function percentage(name: string, fallback: number): number {
 }
 
 const floor = percentage('COVERAGE_FLOOR', 90);
-const critical = { lines: percentage('COVERAGE_CRITICAL_FLOOR', 100) };
+const critical = { lines: 100 };
 
 export default defineConfig({
   test: {
@@ -36,7 +35,7 @@ export default defineConfig({
       reportsDirectory: '.cache/coverage',
       thresholds: {
         lines: floor,
-        // Webhooks: verification, signing, the request overload's cap, v1 normalisation and the test helpers.
+        // Webhooks: verification, signing, the request overload's cap and the test helpers.
         'src/webhooks.ts': critical,
         'src/testing.ts': critical,
         'src/internal/signing.ts': critical,

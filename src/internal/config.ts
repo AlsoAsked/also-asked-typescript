@@ -1,6 +1,6 @@
 import { Environment } from '../enums.ts';
 import { ConfigurationError } from '../errors/base.ts';
-import type { ClientOptions } from '../options.ts';
+import type { ClientOptions, FetchLike } from '../options.ts';
 import { LIVE_BASE_URL, MAX_RETRIES, MAX_RETRY_WAIT, SANDBOX_BASE_URL } from './defaults.ts';
 import { isRecord } from './guards.ts';
 import { makeError } from './make-error.ts';
@@ -20,6 +20,7 @@ const CLIENT_OPTIONS = [
   'httpClient',
   'fetch',
   'logger',
+  'dangerouslyAllowBrowser',
   'userAgentSuffix',
 ] as const;
 
@@ -32,7 +33,7 @@ export interface ClientConfig {
   readonly maxRetries: number;
   readonly maxRetryWait: number;
   readonly userAgent: string;
-  readonly httpClient: typeof fetch | null;
+  readonly httpClient: FetchLike | null;
   readonly logger: ((message: string) => void) | null;
 }
 
@@ -207,12 +208,18 @@ function resolveEnvironment(apiKey: string, options: ClientOptions): Environment
  * @throws {@link ConfigurationError} for a bad key, option or environment.
  */
 export function makeConfig(apiKey: string, options: ClientOptions): ClientConfig {
-  if (isBrowser()) {
+  rejectUnknownClientOptions(options);
+  if (
+    options.dangerouslyAllowBrowser !== undefined &&
+    typeof options.dangerouslyAllowBrowser !== 'boolean'
+  ) {
+    throw configurationError('dangerouslyAllowBrowser must be a boolean.');
+  }
+  if (isBrowser() && options.dangerouslyAllowBrowser !== true) {
     throw configurationError(
-      'This SDK is server-side only and does not run in a browser: an API key must never reach the browser.',
+      'This SDK is server-side only and does not run in a browser: an API key must never reach the browser. If you are testing in a jsdom or happy-dom environment, pass dangerouslyAllowBrowser: true to acknowledge that the key stays server-side.',
     );
   }
-  rejectUnknownClientOptions(options);
   validateApiKey(apiKey);
   const requestTimeout = validateMilliseconds(
     'requestTimeout',

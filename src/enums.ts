@@ -151,7 +151,7 @@ export const WebhookVerificationReason = {
   INVALID_SIGNATURE_FORMAT: 'invalid_signature_format',
   /** `signature_mismatch`: the signature doesn't match; the body was most likely parsed and re-serialised. */
   SIGNATURE_MISMATCH: 'signature_mismatch',
-  /** `timestamp_outside_tolerance`: the delivery is authentic but more than 300 seconds old or ahead. */
+  /** `timestamp_outside_tolerance`: the timestamp is more than 300 seconds old or ahead. */
   TIMESTAMP_OUTSIDE_TOLERANCE: 'timestamp_outside_tolerance',
 } as const;
 

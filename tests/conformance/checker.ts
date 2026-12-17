@@ -71,40 +71,20 @@ export function observationDocument(
   };
 }
 
-const WORKER_SCRIPT = `
-import json, sys, traceback
-from pathlib import Path
-root = Path(sys.argv[1])
-sys.path.insert(0, str(root))
-from tools import check_observations
-manifest = json.loads((root / "scenarios" / "manifest.json").read_text(encoding="utf-8"))
-for line in sys.stdin:
-    try:
-        request = json.loads(line)
-        output = check_observations.check_document(
-            request["document"], manifest, "typescript", root=root
-        )
-        print(json.dumps({"id": request["id"], "output": output}), flush=True)
-    except Exception:
-        print(json.dumps({"id": request.get("id"), "error": traceback.format_exc()}), flush=True)
-`;
-
 interface Pending {
   resolve: (value: Json) => void;
   reject: (error: Error) => void;
 }
 
 let child: ChildProcessWithoutNullStreams | undefined;
-let nextId = 1;
 let buffer = '';
 let stderr = '';
-const pending = new Map<number, Pending>();
+const pending: Pending[] = [];
 
 function failPending(error: Error): void {
-  for (const item of pending.values()) {
+  for (const item of pending.splice(0)) {
     item.reject(error);
   }
-  pending.clear();
 }
 
 function ensureWorker(): ChildProcessWithoutNullStreams {
@@ -112,9 +92,11 @@ function ensureWorker(): ChildProcessWithoutNullStreams {
     return child;
   }
   stderr = '';
-  const started = spawn('python3', ['-u', '-c', WORKER_SCRIPT, CONFORMANCE], {
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
+  const started = spawn(
+    'python3',
+    ['-u', `${CONFORMANCE}/tools/check_observations.py`, '--serve', '--language', LANGUAGE],
+    { stdio: ['pipe', 'pipe', 'pipe'] },
+  );
   started.stdout.setEncoding('utf8');
   started.stderr.setEncoding('utf8');
   started.stderr.on('data', (chunk: string) => {
@@ -126,16 +108,14 @@ function ensureWorker(): ChildProcessWithoutNullStreams {
     while (newline !== -1) {
       const line = buffer.slice(0, newline);
       buffer = buffer.slice(newline + 1);
+      const item = pending.shift();
       try {
         const response = JSON.parse(line) as Json;
-        const id = Number(response.id);
-        const item = pending.get(id);
         if (item !== undefined) {
-          pending.delete(id);
           if (response.error !== undefined) {
             item.reject(new Error(String(response.error)));
           } else {
-            item.resolve(response.output);
+            item.resolve(response);
           }
         }
       } catch (error) {
@@ -148,7 +128,7 @@ function ensureWorker(): ChildProcessWithoutNullStreams {
     failPending(error);
   });
   started.on('exit', (code, signal) => {
-    if (pending.size > 0) {
+    if (pending.length > 0) {
       failPending(
         new Error(`central checker exited (${String(code)}/${String(signal)})\n${stderr}`),
       );
@@ -163,25 +143,30 @@ export function stopChecker(): void {
   if (child !== undefined) {
     child.kill();
     child = undefined;
+    pending.splice(0);
   }
 }
 
-/** Checks one observations document through the central checker's Python module. */
-async function checkDocumentAsync(document: Json): Promise<Json> {
+/** Sends one request to the central checker's `--serve` mode and waits for its answer line. */
+async function checkRequest(request: Json): Promise<Json> {
   const worker = ensureWorker();
-  const id = nextId;
-  nextId += 1;
   return await new Promise<Json>((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    worker.stdin.write(`${JSON.stringify({ id, document })}\n`);
+    pending.push({ resolve, reject });
+    worker.stdin.write(`${JSON.stringify(request)}\n`);
   });
 }
 
 /** Returns the central checker's result entry for one observation. */
 export async function checkEntry(key: string, observation: Json): Promise<Json> {
   const mode = observation.pass === 'socket' ? 'socket' : 'in-process';
-  const output = await checkDocumentAsync(observationDocument({ [key]: observation }, mode));
-  return output.results[key] as Json;
+  const output = await checkRequest({
+    op: 'document',
+    document: observationDocument({ [key]: observation }, mode),
+  });
+  if (output.error !== undefined) {
+    throw new Error(String(output.error));
+  }
+  return (output as { results: Record<string, Json> }).results[key] as Json;
 }
 
 /**
@@ -216,17 +201,17 @@ export function checkWithScript(name: string, document: Json): Json {
 
 /** Asks the conformance repository's reference matcher to check every checker vector. */
 export function checkerVectorProblems(): string[] {
-  const script = `
-import json, sys
-from pathlib import Path
-root = Path(sys.argv[1])
-sys.path.insert(0, str(root))
-from tools import checker_vectors
-print(json.dumps(checker_vectors.check()))
-`;
-  const run = spawnSync('python3', ['-c', script, CONFORMANCE], { encoding: 'utf8' });
+  const run = spawnSync(
+    'python3',
+    [`${CONFORMANCE}/tools/check_observations.py`, '--serve', '--language', LANGUAGE],
+    { encoding: 'utf8', input: `${JSON.stringify({ op: 'vectors' })}\n` },
+  );
   if (run.status !== 0) {
-    throw new Error(`checker_vectors.check failed: ${run.stderr}`);
+    throw new Error(`check_observations.py --serve failed: ${run.stderr}`);
   }
-  return JSON.parse(run.stdout) as string[];
+  const response = JSON.parse((run.stdout as string).split('\n')[0] ?? '') as Json;
+  if (response.error !== undefined) {
+    throw new Error(String(response.error));
+  }
+  return response as unknown as string[];
 }
