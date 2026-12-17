@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AlsoAskedClient, ConfigurationError, InvalidArgumentError } from '../../src/index.ts';
+import { logMessage } from '../../src/internal/logging.ts';
 import { ACCOUNT, listen, scripted } from './support.ts';
 
 describe('construction', () => {
@@ -178,6 +179,22 @@ describe('configuration', () => {
     ).toThrow(ConfigurationError);
   });
 
+  it('runs with a default-constructed injected client over the platform fetch', async () => {
+    const server = await listen((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(ACCOUNT));
+    });
+    try {
+      const client = new AlsoAskedClient('aa-sandbox-unit0000', {
+        baseUrl: server.base,
+        httpClient: globalThis.fetch,
+      });
+      expect((await client.getAccount()).credits).toBe(110);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('logs request attempts, responses and retries without the API key or bodies', async () => {
     const messages: string[] = [];
     const { client } = scripted([{ status: 503, body: 'down' }, { body: ACCOUNT }], {
@@ -219,6 +236,29 @@ describe('configuration', () => {
       },
     });
     await expect(client.getAccount()).resolves.toMatchObject({ credits: 110 });
+  });
+
+  it('drops an async logger rejection without an unhandled rejection', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const { client } = scripted([{ body: ACCOUNT }], {
+        logger: async () => {
+          throw new Error('logger failed');
+        },
+      });
+      await expect(client.getAccount()).resolves.toMatchObject({ credits: 110 });
+      logMessage(async () => {
+        throw new Error('logger failed');
+      }, 'direct');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+    expect(unhandled).toEqual([]);
   });
 
   it('keeps a created search and its key when the logger throws', async () => {

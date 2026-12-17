@@ -1,5 +1,5 @@
 import { Exchange, type Outcome, type RequestSpec } from './call.ts';
-import { logMessage, wholeMilliseconds } from './logging.ts';
+import { type Logger, logMessage, wholeMilliseconds } from './logging.ts';
 import { type Action, type Bound, backoff, boundedDelay, classify } from './policy.ts';
 import type { Reply } from './reply.ts';
 import { metaOf, type RequestErrors } from './request-errors.ts';
@@ -19,13 +19,13 @@ export class RetryLoop {
   readonly #transport: Transport;
   readonly #errors: RequestErrors;
   readonly #seams: Seams;
-  readonly #logger: ((message: string) => void) | null;
+  readonly #logger: Logger | null;
 
   constructor(
     transport: Transport,
     errors: RequestErrors,
     seams: Seams,
-    logger: ((message: string) => void) | null = null,
+    logger: Logger | null = null,
   ) {
     this.#transport = transport;
     this.#errors = errors;

@@ -3,6 +3,7 @@ import { ConfigurationError } from '../errors/base.ts';
 import type { ClientOptions, FetchLike } from '../options.ts';
 import { LIVE_BASE_URL, MAX_RETRIES, MAX_RETRY_WAIT, SANDBOX_BASE_URL } from './defaults.ts';
 import { isRecord } from './guards.ts';
+import type { Logger } from './logging.ts';
 import { makeError } from './make-error.ts';
 import { userAgent } from './user-agent.ts';
 
@@ -34,7 +35,7 @@ export interface ClientConfig {
   readonly maxRetryWait: number;
   readonly userAgent: string;
   readonly httpClient: FetchLike | null;
-  readonly logger: ((message: string) => void) | null;
+  readonly logger: Logger | null;
 }
 
 function configurationError(message: string): ConfigurationError {

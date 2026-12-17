@@ -275,7 +275,7 @@ console.log(`Credits: ${account.credits}`);
 | `maxRetries` | 2 | Automatic retries. 0 turns them off. |
 | `maxRetryWait` | 60,000 | The longest rate-limit wait the SDK sleeps through before it throws instead. |
 | `httpClient` | the global `fetch` | Your own `fetch`, also accepted as `fetch`; pass only one of the two. Pass on the options it is called with: they turn redirects off, and a redirect would send your API key to another host. |
-| `logger` | none | A hook called with each request attempt, retry and response message, never with the API key or a body. Exceptions it throws are dropped. |
+| `logger` | none | A hook called with each request attempt, retry and response message, never with the API key or a body. Exceptions it throws are dropped; an async logger is not awaited and its rejections are dropped. |
 | `dangerouslyAllowBrowser` | `false` | Allows construction in a browser-like environment such as jsdom or happy-dom. Never turn it on in browser code. |
 | `baseUrl` | from the key | Another server, such as a mock. `fromEnv()` also reads `ALSOASKED_BASE_URL`. |
 | `userAgentSuffix` | none | Text added to the `User-Agent` header. |

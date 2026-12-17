@@ -10,10 +10,9 @@ treated the client as closed. A call already in progress still finishes as befor
 
 ## Update model typing
 
-The model types (`Account`, `Search`, `SearchPage`, `SearchSummary`, `Query`, `Result`, `WebhookEvent`,
-`ResponseMeta`, `Coordinates`, `RateLimit`) are classes rather than interfaces. Type-only imports keep working;
-construct models through the client rather than object literals, and remove any `implements` clauses written against
-the old interfaces.
+The model types `Account`, `Search`, `SearchPage`, `SearchSummary`, `Query`, `Result` and `WebhookEvent` are classes
+rather than interfaces; `ResponseMeta`, `Coordinates` and `RateLimit` remain interfaces. Type-only imports keep
+working; construct models through the client rather than object literals.
 
 Use the `deleted` field instead of the removed `isDeleted` helpers on `Search` and `SearchSummary`.
 
@@ -31,8 +30,8 @@ integration, verify it with the v1 API's handler and route it separately.
 `requestTimeout` now defaults to 130,000 ms for every operation and bounds the whole attempt, including connect,
 response headers and reading the body. It used to default to 30,000 ms for non-synchronous operations and bounded only
 the wait for headers. If you relied on the old 30-second default, pass `requestTimeout: 30_000`; if you relied on an
-unbounded body read, set a larger `requestTimeout` or bound the call with a `signal`. `bodyInactivityLimit` still
-applies only between body bytes after the response headers arrive.
+unbounded body read, set a larger `requestTimeout` or bound the call with a `signal`. The post-headers 30-second body
+inactivity rule still applies only to gaps between body bytes after the response headers arrive.
 
 The webhook request form's default `maxBodyBytes` is now 32 MiB (33,554,432 bytes) instead of 1 GiB. Pass a larger
 `maxBodyBytes` for large searches, or use the raw-bytes overload, which has no cap.
@@ -42,7 +41,8 @@ The webhook request form's default `maxBodyBytes` is now 32 MiB (33,554,432 byte
 The client refuses to construct in a browser unless you pass `dangerouslyAllowBrowser: true`. That option exists for
 tests running in jsdom or happy-dom; never enable it in browser code, where an API key would be exposed. The new
 `logger` option receives request diagnostics without keys or bodies, formats delays in whole milliseconds and has its
-exceptions caught and dropped.
+exceptions caught and dropped. An async logger is not awaited, and a rejection from its returned promise is dropped.
+`FetchLike` is exported as the type of `httpClient` and `fetch`.
 
 ## Option validation
 
@@ -59,7 +59,6 @@ refused.
   ambiguous start, and `APITimeoutError` otherwise; a 429 sleep cut by a bound is an `APITimeoutError`.
 - A typed `not_found` on a retried `deleteSearch` after a lost response or 5xx counts as success without a confirming
   `GET`.
-- Server-supplied response text and headers are returned as received instead of being redacted or rewritten.
 - `Retry-After` seconds use the standard integer parser; an overflowing value is unparsable.
 - Error messages name request IDs or the Ray ID without timestamps, and an out-of-window webhook is no longer called
   authentic.
