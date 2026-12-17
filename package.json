@@ -81,7 +81,6 @@
     "fast-check": "4.11.0",
     "jest": "30.5.2",
     "knip": "6.49.0",
-    "miniflare": "4.20260730.0",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2009",
     "publint": "0.3.25",
