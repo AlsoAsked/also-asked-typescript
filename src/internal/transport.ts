@@ -133,7 +133,9 @@ export class Transport {
     const remaining = exchange.attemptWaitBound?.remaining();
     const timeout = Math.max(
       1,
-      remaining === undefined ? spec.requestTimeout : Math.min(spec.requestTimeout, remaining),
+      Math.ceil(
+        remaining === undefined ? spec.requestTimeout : Math.min(spec.requestTimeout, remaining),
+      ),
     );
     if (!exchange.isPost || spec.search === null) {
       return { body: spec.body === null ? null : JSON.stringify(spec.body), timeout };
