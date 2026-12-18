@@ -309,6 +309,12 @@ jobs:
         run: |
           python3 conformance/ci/release/same_bytes.py npm --package alsoasked \
             --version "${TAG#v}" --sha512 "$SHA512"
+      # BEGIN template: finish-sums
+      - name: Write the build job's SHA256SUMS
+        env:
+          SUMS: ${{ needs.build.outputs.sums }}
+        run: printf '%s\n' "$SUMS" > SHA256SUMS
+      # END template: finish-sums
       # BEGIN template: finish-notes
       - name: Write the release notes
         env:
