@@ -421,6 +421,15 @@ describe('a poll after a lost POST', () => {
 });
 
 describe('waitTimeout', () => {
+  it('accepts a fractional wait bound without passing it to AbortSignal.timeout', async () => {
+    const { client } = scripted([{ body: RUNNING }, { body: SEARCH }], {}, (clock) => ({
+      monotonic: () => clock.mono + 0.5,
+    }));
+    await expect(client.waitForSearch(SEARCH.id, { waitTimeout: 6000 })).resolves.toMatchObject({
+      id: SEARCH.id,
+    });
+  });
+
   it('refuses a waitTimeout that is NaN, infinite or negative before sending anything', async () => {
     for (const waitTimeout of [Number.NaN, Number.POSITIVE_INFINITY, -5]) {
       const { client, requests } = scripted([{ body: RUNNING }]);
